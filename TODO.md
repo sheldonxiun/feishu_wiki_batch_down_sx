@@ -61,3 +61,9 @@
 - [x] 验证：`--only` 导出 2 篇编号 01/02；本地树 52 节点级联；扩展 mock 3 节点级联
 - [x] 目录树读取后默认不勾选，两端一致；验证读取 52 节点为 0、全选 52
 - [x] 失败清单脱敏：新增 `tool/redact.js`，`_failed.json` 与控制台日志隐藏 cookie/authorization，旧文件已清理
+- [x] 默认并发降为 2；导出文件与图片下载各加 3 次退避重试；单篇失败整篇重试一次
+- [x] 并发上限统一为 3（CLI/界面/扩展/服务端 clamp），启动日志打印实际并发
+- [x] 导出格式默认只勾选 Markdown（两端 + CLI 默认），验证界面与 CLI 产物
+- [x] 界面隐藏「强制重导」「仅补图片」两个开关（CLI 保留 --force/--post），文档同步
+- [x] 附件本地化：从 SSR 数据取 token，下载到 `md/assets/<base>/files/`，md/html/合并链接改写（CLI + 扩展）
+- [x] 全面校对根 README / tool README / extension README，核对扩展可加载（manifest 与引用文件齐全）

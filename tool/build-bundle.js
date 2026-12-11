@@ -97,7 +97,8 @@ sections.forEach((s, i) => {
   const id = 'doc-' + i;
   const lvl = Math.min(6, s.e.depth + 1);
   nav.push({ id, title: s.e.title, depth: s.e.depth });
-  const inner = md.render(fixImages(s.text, s.e.base, htmlAssetPrefix));
+  const renderedMd = fixImages(s.text, s.e.base, htmlAssetPrefix).replace(/\]\(assets\//g, '](../md/assets/');
+  const inner = md.render(renderedMd);
   bodyParts.push('<section id="' + id + '" class="doc depth-' + s.e.depth + '">\n<h' + lvl + ' class="doc-title">' + esc(s.e.title) + '</h' + lvl + '>\n' + inner + '\n</section>');
 });
 

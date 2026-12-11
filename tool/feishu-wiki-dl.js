@@ -29,8 +29,8 @@ const COOKIE_ARG = opt('cookie', 'cookie.txt');
 const OUT_BASE = String(opt('out', 'out/wiki'));
 let RUN_DIR = null;
 const dirOf = fmt => path.join(RUN_DIR, fmt);
-const FORMATS = String(opt('formats', 'pdf,md,html')).split(',').map(s => s.trim()).filter(Boolean);
-const CONCURRENCY = Number(opt('concurrency', 3));
+const FORMATS = String(opt('formats', 'md')).split(',').map(s => s.trim()).filter(Boolean);
+const CONCURRENCY = Math.max(1, Math.min(3, Number(opt('concurrency', 2)) || 2));
 const FORCE = !!opt('force', false);
 const POST_ONLY = !!opt('post', false);
 const LIST_ONLY = !!opt('list', false);
@@ -166,6 +166,7 @@ function flattenTree(tree) {
 
 async function main() {
   if (LIST_ONLY) console.log = (...a) => console.error(...a); // 保证 stdout 只有 JSON
+  console.log('并发 ' + CONCURRENCY + ' 篇（上限 3）');
   const cookies = loadCookies(COOKIE_ARG);
   if (!cookies.length) throw new Error('cookie 文件为空: ' + COOKIE_ARG);
   console.log('Wiki 流水号 ' + SERIAL + ' · ' + new Date().toLocaleString('zh-CN', { hour12: false }));
@@ -271,24 +272,53 @@ async function main() {
       } catch (e) { await sleep(2000); continue; }
       const r = j.data && j.data.result;
       if (r && r.file_token) {
-        const dl = await ctx.request.get('https://internal-api-drive-stream.feishu.cn/space/api/box/stream/download/all/' + r.file_token + '/?mount_point=export&mount_node_token=' + encodeURIComponent(node.obj_token), { headers: { referer }, timeout: 120000 });
-        if (dl.status() !== 200) throw new Error('下载失败 HTTP ' + dl.status());
-        return Buffer.from(await dl.body());
+        const url = 'https://internal-api-drive-stream.feishu.cn/space/api/box/stream/download/all/' + r.file_token + '/?mount_point=export&mount_node_token=' + encodeURIComponent(node.obj_token);
+        return downloadWithRetry(url, referer);
       }
       if (r && r.job_status === 3) throw new Error('导出失败: ' + (r.job_error_msg || ''));
     }
     throw new Error('导出超时');
   }
 
+  // 下载导出文件：网络类错误与 429 重试，其余 4xx 直接失败
+  async function downloadWithRetry(url, referer) {
+    let lastErr = null;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const dl = await ctx.request.get(url, { headers: { referer }, timeout: 120000 });
+        if (dl.status() === 200) return Buffer.from(await dl.body());
+        lastErr = new Error('下载失败 HTTP ' + dl.status());
+        if (dl.status() >= 400 && dl.status() < 500 && dl.status() !== 429) break;
+      } catch (e) {
+        lastErr = e;
+      }
+      if (i < 2) await sleep(2000 * Math.pow(2, i));
+    }
+    throw lastErr || new Error('下载失败');
+  }
+
   async function fetchBinary(url) {
     if (imgCache.has(url)) return imgCache.get(url);
-    const r = await ctx.request.get(url, { headers: { referer }, timeout: 60000 });
-    if (r.status() !== 200) throw new Error('HTTP ' + r.status());
-    const buf = Buffer.from(await r.body());
-    const ct = (r.headers()['content-type'] || 'image/png').split(';')[0];
-    const out = { buf, ct };
-    imgCache.set(url, out);
-    return out;
+    let lastErr = null;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const r = await ctx.request.get(url, { headers: { referer }, timeout: 60000 });
+        if (r.status() !== 200) {
+          lastErr = new Error('HTTP ' + r.status());
+          if (r.status() >= 400 && r.status() < 500 && r.status() !== 429) break;
+        } else {
+          const buf = Buffer.from(await r.body());
+          const ct = (r.headers()['content-type'] || 'image/png').split(';')[0];
+          const out = { buf, ct };
+          imgCache.set(url, out);
+          return out;
+        }
+      } catch (e) {
+        lastErr = e;
+      }
+      if (i < 2) await sleep(1000 * Math.pow(2, i));
+    }
+    throw lastErr || new Error('下载失败');
   }
 
   const extOf = ct => ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/bmp': 'bmp' }[ct] || 'png');
@@ -311,6 +341,85 @@ async function main() {
       } catch (e) { /* 单张失败保留原链接 */ }
     }
     return mapImageLinks(markdown, (alt, dest) => map.has(dest) ? map.get(dest) : dest);
+  }
+
+  // 附件本地化：飞书 md 里附件只留 \[文件名\]，从文档页 SSR 数据取 token 后下载并补链接
+  const BACKSLASH = String.fromCharCode(92);
+
+  function unescapeMdText(s) {
+    let out = '';
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === BACKSLASH && i + 1 < s.length) { out += s[i + 1]; i++; }
+      else out += s[i];
+    }
+    return out;
+  }
+
+  function replaceAttachPlaceholders(md, links) {
+    const open = BACKSLASH + '[';
+    const close = BACKSLASH + ']';
+    let out = '';
+    let i = 0;
+    while (true) {
+      const s = md.indexOf(open, i);
+      if (s === -1) { out += md.slice(i); break; }
+      const e = md.indexOf(close, s + open.length);
+      if (e === -1) { out += md.slice(i); break; }
+      const inner = md.slice(s + open.length, e);
+      const plain = unescapeMdText(inner);
+      const hit = links.get(plain);
+      out += md.slice(i, s) + (hit ? '[' + plain + '](' + hit + ')' : md.slice(s, e + close.length));
+      i = e + close.length;
+    }
+    return out;
+  }
+
+  async function localizeAttachments(mdText, node, base) {
+    if (!/\\\[/.test(mdText)) return mdText;
+    let html = '';
+    try {
+      const r = await ctx.request.get(host + '/wiki/' + node.wiki_token, { headers: { referer }, timeout: 60000 });
+      if (r.status() !== 200) return mdText;
+      html = await r.text();
+    } catch (e) {
+      return mdText;
+    }
+    const re = /"file":\{"token":"([A-Za-z0-9_-]+)","mimeType":"([^"]*)","size":(\d+),"name":"((?:[^"\\]|\\.)*)"/g;
+    const blocks = [];
+    let m;
+    while ((m = re.exec(html))) {
+      if (/^image\//i.test(m[2])) continue;
+      let name = m[4];
+      try { name = JSON.parse('"' + m[4] + '"'); } catch (e) { /* 保留原样 */ }
+      blocks.push({ token: m[1], size: Number(m[3]), name });
+    }
+    if (!blocks.length) return mdText;
+
+    const dir = path.join(dirOf('md'), 'assets', base, 'files');
+    fs.mkdirSync(dir, { recursive: true });
+    const links = new Map();
+    const used = new Set();
+    for (const b of blocks) {
+      if (!b.name) continue;
+      const safe = safeName(b.name);
+      let name = safe;
+      let i = 2;
+      while (used.has(name)) name = safe + '-' + i++;
+      used.add(name);
+      const target = path.join(dir, name);
+      try {
+        if (!fs.existsSync(target) || fs.statSync(target).size !== b.size) {
+          const url = host + '/space/api/box/stream/download/all/' + b.token + '/?mount_node_token=' + encodeURIComponent(node.obj_token) + '&mount_point=docx_file';
+          fs.writeFileSync(target, await downloadWithRetry(url, referer));
+        }
+        links.set(b.name, 'assets/' + base + '/files/' + name);
+        console.log('    附件 ' + b.name + ' ' + (b.size / 1048576).toFixed(1) + 'MB');
+      } catch (e) {
+        console.log('    附件失败 ' + b.name + ': ' + e.message);
+      }
+    }
+    if (!links.size) return mdText;
+    return replaceAttachPlaceholders(mdText, links);
   }
 
   async function embedImages(html, mdFile) {
@@ -355,7 +464,8 @@ async function main() {
       const node = entry.node;
       const base = entry.base;
       const mdFile = path.join(dirOf('md'), base + '.md');
-      const label = '[' + (++done) + '/' + entries.length + '] ' + node.title;
+      const label = entry.retried ? '重试 ' + node.title : '[' + (++done) + '/' + entries.length + '] ' + node.title;
+      const errs = [];
       let mdRaw = null;
       if (POST_ONLY) {
         if (fs.existsSync(mdFile)) mdRaw = fs.readFileSync(mdFile, 'utf8');
@@ -366,7 +476,7 @@ async function main() {
             : (await exportFile(node, 'md')).toString('utf8');
         } catch (e) {
           if (e.message !== '无导出权限') {
-            failed.push({ title: node.title, fmt: 'md', err: e.message });
+            errs.push({ title: node.title, fmt: 'md', err: e.message });
             console.log(label + ' md 失败: ' + e.message);
           } else {
             try {
@@ -391,7 +501,7 @@ async function main() {
               await r.page.close();
               console.log(label + ' 导出被禁止，已用页面提取（' + (r.data.blocks || 0) + ' 块）');
             } catch (e2) {
-              failed.push({ title: node.title, fmt: 'md', err: '无导出权限且提取失败: ' + e2.message });
+              errs.push({ title: node.title, fmt: 'md', err: '无导出权限且提取失败: ' + e2.message });
               console.log(label + ' 提取失败: ' + e2.message);
             }
           }
@@ -405,9 +515,10 @@ async function main() {
           if (fmt === 'md') {
             if (mdRaw === null) continue;
             const localized = await localizeImages(mdRaw, mdFile, base);
+            const withFiles = await localizeAttachments(localized, node, base);
             fs.mkdirSync(path.dirname(file), { recursive: true });
-            if (POST_ONLY || FORCE || !fs.existsSync(file) || localized !== mdRaw) fs.writeFileSync(file, localized);
-            mdRaw = localized;
+            if (POST_ONLY || FORCE || !fs.existsSync(file) || withFiles !== mdRaw) fs.writeFileSync(file, withFiles);
+            mdRaw = withFiles;
             console.log(label + ' md ok');
           } else if (fmt === 'html') {
             if (mdRaw === null) {
@@ -415,7 +526,8 @@ async function main() {
               mdRaw = fs.readFileSync(mdFile, 'utf8');
             }
             if (!FORCE && !POST_ONLY && fs.existsSync(file) && fs.statSync(file).size > 0) continue;
-            const html = await embedImages(mdToHtml(node.title, mdRaw), mdFile);
+            const htmlMd = mdRaw.replace(/\]\(assets\//g, '](../md/assets/');
+            const html = await embedImages(mdToHtml(node.title, htmlMd), mdFile);
             fs.mkdirSync(path.dirname(file), { recursive: true });
             fs.writeFileSync(file, html);
             console.log(label + ' html ok');
@@ -433,8 +545,19 @@ async function main() {
             console.log(label + ' ' + fmt + ' ok');
           }
         } catch (e) {
-          failed.push({ title: node.title, fmt, err: e.message });
+          errs.push({ title: node.title, fmt, err: e.message });
           console.log(label + ' ' + fmt + ' 失败: ' + e.message);
+        }
+      }
+
+      if (errs.length) {
+        if (!entry.retried) {
+          entry.retried = true;
+          console.log(label + ' 有 ' + errs.length + ' 项失败，2 秒后重试一次');
+          await sleep(2000);
+          tasks.push(entry);
+        } else {
+          failed.push(...errs);
         }
       }
     }

@@ -109,7 +109,7 @@ const BUNDLE_CSS = [
 ].join('\n');
 
 export function renderPage(title, mdText, base, dataMap) {
-  const html = md().render(inlineImages(mdText, base, dataMap));
+  const html = md().render(inlineImages(mdText, base, dataMap).replace(/\]\(assets\//g, '](../md/assets/'));
   return '<!DOCTYPE html>\n<html lang="zh-CN"><head><meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">\n' +
     '<title>' + esc(title) + '</title>\n<style>' + PAGE_CSS + '</style>\n</head><body><article>\n' +
@@ -134,7 +134,7 @@ export function buildBundle(entries, docs, wikiTitle) {
     const lvl = Math.min(6, e.depth + 1);
     nav.push({ id, title: e.node.title, depth: e.depth });
     bodyParts.push('<section id="' + id + '" class="doc depth-' + e.depth + '">\n<h' + lvl + ' class="doc-title">' +
-      esc(e.node.title) + '</h' + lvl + '>\n' + md().render(fixImages(text, e.base, '../md/assets')) + '\n</section>');
+      esc(e.node.title) + '</h' + lvl + '>\n' + md().render(fixImages(text, e.base, '../md/assets').replace(/\]\(assets\//g, '](../md/assets/')) + '\n</section>');
   });
 
   let navHtml = '<ul class="toc">';

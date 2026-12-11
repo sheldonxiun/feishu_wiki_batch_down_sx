@@ -3,6 +3,7 @@ import { mapImageLinks } from './lib/md-images.js';
 import { buildBundle, renderPage, blobToDataURL } from './lib/assemble.js';
 import { pickDirectory, supportsDirectoryPicker } from './lib/writer.js';
 import { safeName, renumber } from './lib/naming.js';
+import { extractFiles, replacePlaceholders } from './lib/attachments.js';
 
 const $ = id => document.getElementById(id);
 const state = { running: false, stop: false, writer: null, files: 0, images: 0, fails: 0, done: 0, failed: [], entries: null, picked: new Set(), treeForUrl: '', space: null };
@@ -213,7 +214,7 @@ $('start').addEventListener('click', async () => {
     log('输出目录：' + dir);
 
     const total = selected.length;
-    const concurrency = Math.max(1, Math.min(4, Number($('concurrency').value) || 2));
+    const concurrency = Math.max(1, Math.min(3, Number($('concurrency').value) || 2));
     const docs = new Map();
     const queue = selected.slice();
     let started = 0;
@@ -284,6 +285,8 @@ async function handleEntry(session, e, dir, formats, docs) {
   if (mdText !== null) {
     const res = await localize(session, mdText, e.base, dir, formats.includes('html'));
     text = res.text;
+    const att = await localizeAttachments(session, text, e, dir);
+    text = att.text;
     if (formats.includes('md')) {
       await state.writer.write(dir + '/md/' + e.base + '.md', text);
       state.files++;
@@ -301,6 +304,43 @@ async function handleEntry(session, e, dir, formats, docs) {
   }
 
   return text;
+}
+
+async function localizeAttachments(session, mdText, e, dir) {
+  const bs = String.fromCharCode(92);
+  if (mdText.indexOf(bs + '[') === -1) return { text: mdText };
+  let html = '';
+  try {
+    const r = await fetch('https://' + session.host + '/wiki/' + e.node.wiki_token, { credentials: 'include' });
+    if (!r.ok) return { text: mdText };
+    html = await r.text();
+  } catch (err) {
+    return { text: mdText };
+  }
+  const blocks = extractFiles(html);
+  if (!blocks.length) return { text: mdText };
+
+  const links = new Map();
+  const used = new Set();
+  for (const b of blocks) {
+    const safe = safeName(b.name);
+    let name = safe;
+    let k = 2;
+    while (used.has(name)) name = safe + '-' + k++;
+    used.add(name);
+    try {
+      const blob = await fetchBinary('https://' + session.host + '/space/api/box/stream/download/all/' + b.token +
+        '/?mount_node_token=' + encodeURIComponent(e.node.obj_token) + '&mount_point=docx_file', session.referer);
+      await state.writer.write(dir + '/md/assets/' + e.base + '/files/' + name, blob);
+      links.set(b.name, 'assets/' + e.base + '/files/' + name);
+      state.files++;
+      log('附件 ' + b.name + ' ' + (b.size / 1048576).toFixed(1) + 'MB');
+    } catch (err) {
+      log('附件失败 ' + b.name + '：' + (err && err.message ? err.message : err));
+    }
+  }
+  updateStats();
+  return { text: replacePlaceholders(mdText, links) };
 }
 
 async function localize(session, mdText, base, dir, needData) {

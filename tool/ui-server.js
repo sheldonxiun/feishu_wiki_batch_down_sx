@@ -315,7 +315,7 @@ function handleRun(b) {
   const formats = (Array.isArray(b.formats) ? b.formats : []).filter(function (f) {
     return f === 'pdf' || f === 'md' || f === 'html';
   });
-  const concurrency = Math.min(8, Math.max(1, Number(b.concurrency) || 3));
+  const concurrency = Math.min(3, Math.max(1, Number(b.concurrency) || 2));
   if (!url && !post) return { error: '请填写 Wiki 链接' };
   if (!post && !formats.length) return { error: '至少选择一种导出格式' };
   if (url) {

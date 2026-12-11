@@ -167,30 +167,17 @@
         </div>
         <div class="field">
           <label for="concurrency">并发数</label>
-          <input id="concurrency" type="number" min="1" max="8" step="1" value="3">
+          <input id="concurrency" type="number" min="1" max="3" step="1" value="2">
         </div>
       </div>
 
       <div class="field">
         <label>导出格式</label>
         <div class="chips" id="formats">
-          <label class="chip"><input type="checkbox" value="pdf" checked><span>PDF</span></label>
+          <label class="chip"><input type="checkbox" value="pdf"><span>PDF</span></label>
           <label class="chip"><input type="checkbox" value="md" checked><span>Markdown</span></label>
-          <label class="chip"><input type="checkbox" value="html" checked><span>HTML</span></label>
+          <label class="chip"><input type="checkbox" value="html"><span>HTML</span></label>
         </div>
-      </div>
-
-      <div class="toggles">
-        <label class="switch">
-          <input type="checkbox" id="force">
-          <span class="track"></span>
-          <span class="swlabel">强制重导<em>覆盖已存在的文件</em></span>
-        </label>
-        <label class="switch">
-          <input type="checkbox" id="post">
-          <span class="track"></span>
-          <span class="swlabel">仅补图片<em>跳过导出，只下图片并重建 html</em></span>
-        </label>
       </div>
 
       <div class="field">
@@ -584,13 +571,11 @@
         out: $('out').value.trim(),
         concurrency: Number($('concurrency').value),
         formats: collectFormats(),
-        force: $('force').checked,
-        post: $('post').checked,
         cookie: $('cookieFile').value.trim()
       };
-      if (!body.url && !body.post) { toast('请填写 Wiki 链接', true); return; }
-      if (!body.post && !body.formats.length) { toast('至少选择一种导出格式', true); return; }
-      if (!body.post && treeData) {
+      if (!body.url) { toast('请填写 Wiki 链接', true); return; }
+      if (!body.formats.length) { toast('至少选择一种导出格式', true); return; }
+      if (treeData) {
         if (treeForUrl !== body.url) { toast('Wiki 链接已变更，请重新读取目录树', true); return; }
         if (picked.size === 0) { toast('至少勾选一篇文档，或点「全选」', true); return; }
         if (picked.size < treeRows().length) body.only = Array.from(picked);
@@ -691,15 +676,6 @@
     $('bout').value = v;
     $('src').value = v + '/md';
     refreshState();
-  });
-
-  $('post').addEventListener('change', function () {
-    if (this.checked) {
-      var dir = ($('bout').value || '').trim();
-      if (dir) $('out').value = dir;
-    } else {
-      $('out').value = 'out/wiki';
-    }
   });
 
   $('bout').addEventListener('change', refreshState);
