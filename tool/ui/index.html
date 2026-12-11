@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>飞书 Wiki 下载器</title>
+<style>  :root{
+    color-scheme:dark;
+    --background:#120f0d; --foreground:#faf6ef; --card:#1a1714; --popover:#211d19;
+    --primary:#ff9f40; --primary-foreground:#211405; --secondary:#28221e; --muted:#28231f;
+    --muted-foreground:#b0a69c; --accent:#342516; --accent-foreground:#ffd2a4;
+    --border:#342e28; --input:#42392f; --ring:#ffac59; --radius:8px;
+    --surface-raised:#211d18; --surface-sunken:#13110f;
+    --shadow:inset 0 1px 0 rgba(255,255,255,.025),0 14px 34px rgba(0,0,0,.18);
+    --ok:#6fce8b; --ok-bg:#16281c; --ok-line:#2b4a34;
+    --warn:#f2b25c; --warn-bg:#2c2214; --warn-line:#4a3a22;
+    --bad:#ff8b7a; --bad-bg:#2e1916; --bad-line:#4d2823;
+  }
+  *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#3a332b transparent}
+  ::selection{background:rgba(255,159,64,.28);color:var(--foreground)}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#3a332b;border-radius:999px;border:2px solid transparent;background-clip:padding-box}
+  ::-webkit-scrollbar-thumb:hover{background:#4b4239;border-radius:999px;border:2px solid transparent;background-clip:padding-box}
+  html,body{margin:0}
+  body{background:var(--background);color:var(--foreground);font:14px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  h1,h2{margin:0;font-weight:700;letter-spacing:.01em}
+  input[type=checkbox]{accent-color:var(--primary)}
+  .top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 24px;background:rgba(18,15,13,.84);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid #28231d}
+  .brand{display:flex;align-items:center;gap:12px;min-width:0}
+  .mark{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#ffa64d,#e07d22);color:var(--primary-foreground);display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:700;flex:0 0 auto;box-shadow:0 6px 16px rgba(255,159,64,.18)}
+  .brand h1{font-size:clamp(15px,1.1vw,17px);color:var(--foreground)}
+  .brand p{margin:0;font-size:12px;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60vw}
+  .pill{font-size:12px;padding:4px 12px;border-radius:999px;border:1px solid transparent;white-space:nowrap;font-weight:600}
+  .pill.idle{background:var(--surface-sunken);color:var(--muted-foreground);border-color:var(--border)}
+  .pill.run{background:var(--accent);color:var(--accent-foreground);border-color:#4a3a24}
+  .pill.ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok-line)}
+  .pill.warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-line)}
+  .pill.bad{background:var(--bad-bg);color:var(--bad);border-color:var(--bad-line)}
+  .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,520px);gap:18px;align-items:start;max-width:1420px;margin:0 auto;padding:18px 24px 48px}
+  .col{display:flex;flex-direction:column;gap:18px;min-width:0}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px 20px}
+  .cardhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+  .cardhead h2{font-size:clamp(14px,1vw,16px);color:var(--foreground)}
+  .tag{font-size:12px;color:var(--muted-foreground);background:var(--secondary);border:1px solid var(--border);border-radius:999px;padding:2px 10px;white-space:nowrap}
+  .tag.ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok-line)}
+  .tag.warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-line)}
+  .field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+  .field:last-child{margin-bottom:0}
+  .field label{font-size:13px;color:var(--muted-foreground)}
+  input[type=url],input[type=text],input[type=number],select,textarea{
+    width:100%;padding:9px 11px;border:1px solid var(--input);border-radius:8px;background:var(--surface-sunken);
+    font:inherit;color:var(--foreground);outline:none;transition:border-color .15s,box-shadow .15s
+  }
+  input::placeholder,textarea::placeholder{color:#8b8177}
+  select option{background:var(--popover);color:var(--foreground)}
+  input:focus,select:focus,textarea:focus{border-color:var(--ring);outline:2px solid var(--ring);outline-offset:1px}
+  textarea{resize:vertical;min-height:74px;font-family:Consolas,Menlo,monospace;font-size:12px;line-height:1.5}
+  .grid2{display:grid;grid-template-columns:1fr 120px;gap:12px}
+  .hint{margin:0;font-size:12px;color:var(--muted-foreground)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{position:relative;cursor:pointer}
+  .chip input{position:absolute;opacity:0;width:0;height:0}
+  .chip span{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border:1px solid var(--border);border-radius:8px;font-size:13px;color:var(--muted-foreground);background:var(--surface-raised);transition:all .15s;user-select:none}
+  .chip span::before{content:"";width:14px;height:14px;border:1px solid var(--input);border-radius:4px;background:var(--surface-sunken)}
+  .chip input:checked+span{border-color:var(--primary);color:var(--accent-foreground);background:var(--accent)}
+  .chip input:checked+span::before{background:var(--primary);border-color:var(--primary);box-shadow:inset 0 0 0 3px var(--primary-foreground)}
+  .chip input:focus-visible+span{box-shadow:0 0 0 3px rgba(255,172,89,.32)}
+  .toggles{display:flex;flex-wrap:wrap;gap:18px;margin:2px 0 14px}
+  .switch{display:flex;align-items:center;gap:9px;cursor:pointer;user-select:none}
+  .switch input{position:absolute;opacity:0;width:0;height:0}
+  .track{width:34px;height:20px;border-radius:999px;background:#3a332b;position:relative;transition:background .15s;flex:0 0 auto}
+  .track::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.45);transition:transform .15s}
+  .switch input:checked+.track{background:var(--primary)}
+  .switch input:checked+.track::after{transform:translateX(14px)}
+  .switch input:focus-visible+.track{box-shadow:0 0 0 3px rgba(255,172,89,.32)}
+  .swlabel{font-size:13px;display:flex;flex-direction:column;line-height:1.35;color:var(--foreground)}
+  .swlabel em{font-style:normal;font-size:11px;color:var(--muted-foreground)}
+  .adv{margin:0 0 14px;border-top:1px dashed var(--border);padding-top:10px}
+  .adv summary{cursor:pointer;font-size:13px;color:var(--muted-foreground);outline:none}
+  .adv .field{margin-top:10px}
+  .actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+  .btn{appearance:none;border:1px solid var(--border);background:var(--secondary);color:var(--foreground);border-radius:8px;padding:9px 16px;font:inherit;font-size:13px;cursor:pointer;transition:all .15s;white-space:nowrap}
+  .btn:hover{border-color:var(--input);background:#2f2823}
+  .btn:active{transform:translateY(1px)}
+  .btn:disabled{opacity:.58;cursor:not-allowed;transform:none}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground);font-weight:600}
+  .btn.primary:hover{background:#ffb15e;border-color:#ffb15e;color:var(--primary-foreground)}
+  .btn.ghost{background:transparent}
+  .btn.small{padding:5px 10px;font-size:12px;border-radius:6px}
+  .check{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted-foreground);cursor:pointer;user-select:none}
+  .check.small{font-size:12px}
+  .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:14px}
+  .stat{background:var(--surface-sunken);border:1px solid var(--border);border-radius:8px;padding:8px 10px;text-align:center}
+  .stat b{display:block;font-size:17px;font-weight:600;line-height:1.3;color:var(--foreground)}
+  .stat span{font-size:11px;color:var(--muted-foreground)}
+  .files{display:flex;flex-direction:column;gap:8px}
+  .file{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;border:1px solid var(--border);border-radius:8px;text-decoration:none;color:inherit;transition:all .15s}
+  .file:hover{border-color:var(--input);background:var(--secondary)}
+  .fname{font-size:13px;font-weight:500;color:var(--foreground)}
+  .fmeta{font-size:11px;color:var(--muted-foreground);white-space:nowrap}
+  .empty{margin:0;color:var(--muted-foreground);font-size:13px}
+  .logcard{display:flex;flex-direction:column;position:sticky;top:76px}
+  .barwrap{height:6px;background:var(--muted);border-radius:999px;overflow:hidden;margin:2px 0 8px}
+  .bar{height:100%;width:0;background:var(--primary);border-radius:999px;transition:width .3s ease}
+  .bar.ok{background:var(--ok)}
+  .bar.bad{background:var(--bad)}
+  .bar.warn{background:var(--warn)}
+  .barmeta{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted-foreground);margin-bottom:10px;min-height:18px}
+  .barmeta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .log{flex:1;min-height:360px;max-height:calc(100vh - 300px);overflow:auto;margin:10px 0 0;padding:12px 14px;background:var(--surface-sunken);border:1px solid var(--border);border-radius:8px;color:#d7dae0;font:12px/1.65 Consolas,Menlo,"Cascadia Mono",monospace;white-space:pre-wrap;word-break:break-word}
+  .ln{white-space:pre-wrap}
+  .ln.err{color:#ff9d94}
+  .ln.sys{color:var(--accent-foreground)}
+  .tags{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .toast{position:fixed;right:24px;bottom:24px;max-width:420px;padding:10px 16px;border-radius:9px;background:var(--popover);color:var(--foreground);border:1px solid var(--border);font-size:13px;box-shadow:0 12px 30px rgba(0,0,0,.45);opacity:0;transform:translateY(8px);pointer-events:none;transition:all .2s;z-index:50}
+  .toast.show{opacity:1;transform:none}
+  .toast.bad{background:#3a1d19;color:#ffb4a8;border-color:#5a2c25}
+  @media (max-width:1080px){
+    .wrap{grid-template-columns:1fr;padding:14px}
+    .logcard{position:static}
+    .log{max-height:420px}
+    .stats{grid-template-columns:repeat(3,1fr)}
+  }
+  .rowhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+  .rowhead label{font-size:13px;color:var(--muted-foreground)}
+  .mini{display:flex;gap:6px}
+  .tree{max-height:300px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:6px;background:var(--surface-sunken);font-size:13px;color:var(--foreground)}
+  .tree.empty{color:var(--muted-foreground);padding:14px;background:var(--surface-sunken)}
+  .tree-node{display:flex;align-items:center;gap:8px;padding:3px 6px;border-radius:6px;cursor:pointer}
+  .tree-node:hover{background:var(--secondary)}
+  .tree-node input{flex:0 0 auto;margin:0}
+  .tree-node .tname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tree-node.dir .tname{font-weight:600;color:var(--accent-foreground)}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="mark">飞</div>
+    <div>
+      <h1>飞书 Wiki 下载器</h1>
+      <p id="rootPath" title="">本地运行 · 所有文件保存在本机</p>
+    </div>
+  </div>
+  <span class="pill idle" id="pill">空闲</span>
+</header>
+
+<div class="wrap">
+  <div class="col">
+
+    <section class="card">
+      <div class="cardhead"><h2>导出文档</h2><span class="tag">feishu-wiki-dl.js</span></div>
+
+      <div class="field">
+        <label for="url">Wiki 链接</label>
+        <input id="url" type="url" placeholder="https://xxx.feishu.cn/wiki/xxxx" autocomplete="off" spellcheck="false">
+        <p class="hint">空间内任意一篇文档的地址，用来定位整个知识库</p>
+      </div>
+      <p class="hint" style="margin:-6px 0 14px">每次导出自动新建 <code>wiki-&lt;流水号&gt;-&lt;名称&gt;</code> 子目录，各 wiki 互不覆盖</p>
+
+      <div class="grid2">
+        <div class="field">
+          <label for="out">输出根目录</label>
+          <input id="out" type="text" value="out/wiki" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="concurrency">并发数</label>
+          <input id="concurrency" type="number" min="1" max="8" step="1" value="3">
+        </div>
+      </div>
+
+      <div class="field">
+        <label>导出格式</label>
+        <div class="chips" id="formats">
+          <label class="chip"><input type="checkbox" value="pdf" checked><span>PDF</span></label>
+          <label class="chip"><input type="checkbox" value="md" checked><span>Markdown</span></label>
+          <label class="chip"><input type="checkbox" value="html" checked><span>HTML</span></label>
+        </div>
+      </div>
+
+      <div class="toggles">
+        <label class="switch">
+          <input type="checkbox" id="force">
+          <span class="track"></span>
+          <span class="swlabel">强制重导<em>覆盖已存在的文件</em></span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="post">
+          <span class="track"></span>
+          <span class="swlabel">仅补图片<em>跳过导出，只下图片并重建 html</em></span>
+        </label>
+      </div>
+
+      <div class="field">
+        <div class="rowhead">
+          <label>文档范围</label>
+          <div class="mini">
+            <button id="loadTree" class="btn small ghost" type="button">读取目录树</button>
+            <button id="pickAll" class="btn small ghost" type="button" disabled>全选</button>
+            <button id="pickNone" class="btn small ghost" type="button" disabled>清空</button>
+          </div>
+        </div>
+        <div id="treeBox" class="tree empty">点「读取目录树」后可勾选要导出的文档；不读取则导出全部</div>
+        <p class="hint" id="treeStat" style="margin:6px 0 0">未读取 · 默认全部</p>
+      </div>
+
+      <details class="adv">
+        <summary>高级设置</summary>
+        <div class="field">
+          <label for="cookieFile">cookie 文件</label>
+          <input id="cookieFile" type="text" value="cookie.txt" spellcheck="false">
+        </div>
+      </details>
+
+      <div class="actions">
+        <button id="start" class="btn primary">开始导出</button>
+        <button id="stop" class="btn ghost" disabled>停止</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="cardhead"><h2>登录凭据</h2><span class="tag" id="cookieState">未保存</span></div>
+      <div class="field">
+        <label for="cookie">Cookie</label>
+        <textarea id="cookie" placeholder="粘贴浏览器 Network 面板里请求头的 Cookie 整行（含 session、_csrf_token）"></textarea>
+      </div>
+      <div class="actions">
+        <button id="saveCookie" class="btn">保存到本机</button>
+        <span class="hint">只写入本机 cookie.txt，不会上传；用完可删除</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="cardhead"><h2>合并文档</h2><span class="tag">build-bundle.js</span></div>
+      <div class="field">
+        <label for="runSel">Wiki 目录</label>
+        <select id="runSel"><option value="">还没有导出目录</option></select>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label for="src">Markdown 目录</label>
+          <input id="src" type="text" placeholder="选择 Wiki 目录后自动填入" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="bout">合并输出</label>
+          <input id="bout" type="text" placeholder="选择 Wiki 目录后自动填入" spellcheck="false">
+        </div>
+      </div>
+      <p class="hint" style="margin:0 0 14px">生成 md/全部文档.md、html/index.html 和带书签的 pdf/全部文档.pdf，需要 md 目录里已有 _tree.json</p>
+      <div class="actions">
+        <button id="bundle" class="btn primary">生成合并文档</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="cardhead"><h2>当前产物</h2><span class="tag" id="outDir">—</span></div>
+      <div id="outInfo"><p class="empty">尚未生成</p></div>
+      <div class="actions" style="margin-top:14px">
+        <button id="openOut" class="btn small ghost">打开目录</button>
+        <button id="preview" class="btn small ghost">预览 index.html</button>
+        <button id="refresh" class="btn small ghost">刷新统计</button>
+      </div>
+    </section>
+
+  </div>
+
+  <aside class="col">
+    <section class="card logcard">
+      <div class="cardhead"><h2>运行日志</h2><div class="tags"><span class="tag" id="serial">—</span><span class="tag" id="jobTag">—</span></div></div>
+      <div class="barwrap"><div class="bar" id="bar"></div></div>
+      <div class="barmeta"><span id="progressText">等待开始</span><span id="elapsed"></span></div>
+      <div class="actions">
+        <button id="clear" class="btn ghost small">清屏</button>
+        <button id="saveLog" class="btn ghost small">导出日志</button>
+        <label class="check small"><input type="checkbox" id="autoscroll" checked>自动滚动</label>
+      </div>
+      <pre class="log" id="log"></pre>
+    </section>
+  </aside>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var state = null;
+  var lastJobId = null;
+  var since = 0;
+  var jobStart = 0;
+  var lastStatus = '';
+  var serial = '';
+
+  function api(p, body) {
+    var opt = { method: body ? 'POST' : 'GET', headers: {} };
+    if (body) {
+      opt.headers['content-type'] = 'application/json';
+      opt.body = JSON.stringify(body);
+    }
+    return fetch(p, opt).then(function (r) {
+      return r.text().then(function (t) {
+        var d = {};
+        try { d = t ? JSON.parse(t) : {}; } catch (e) { d = { error: t.slice(0, 200) }; }
+        if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+        return d;
+      });
+    });
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  function fmtSize(n) {
+    if (!n) return '0 B';
+    var u = ['B', 'KB', 'MB', 'GB'], i = 0, v = n;
+    while (v >= 1024 && i < u.length - 1) { v = v / 1024; i++; }
+    return (i === 0 ? String(v) : v.toFixed(1)) + ' ' + u[i];
+  }
+
+  function fmtTime(ms) {
+    if (!ms) return '—';
+    var d = new Date(ms);
+    var p = function (x) { return x < 10 ? '0' + x : String(x); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  var toastTimer = null;
+  function toast(msg, bad) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.className = 'toast show' + (bad ? ' bad' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = 'toast'; }, 3600);
+  }
+
+  function postJson(p, body) {
+    return fetch(p, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var d = {};
+        try { d = t ? JSON.parse(t) : {}; } catch (e) { d = {}; }
+        return { ok: r.ok, data: d };
+      });
+    });
+  }
+
+  function resetAndPoll() {
+    since = 0;
+    lastJobId = null;
+    jobStart = 0;
+    lastStatus = '';
+    $('log').innerHTML = '';
+    poll();
+  }
+
+  function renderCookie(c) {
+    var el = $('cookieState');
+    if (!c || !c.exists) {
+      el.textContent = '未保存';
+      el.className = 'tag warn';
+      return;
+    }
+    el.textContent = (c.hasCsrf ? '已保存' : '缺少 _csrf_token') + ' · ' + c.count + ' 项';
+    el.className = 'tag ' + (c.hasCsrf ? 'ok' : 'warn');
+  }
+
+  function stat(n, label) {
+    return '<div class="stat"><b>' + (n || 0) + '</b><span>' + label + '</span></div>';
+  }
+
+  function renderOut(o) {
+    var box = $('outInfo');
+    $('outDir').textContent = o && o.dir ? o.dir : '—';
+    if (!o || !o.exists) {
+      box.innerHTML = '<p class="empty">输出目录尚未生成</p>';
+      return;
+    }
+    var h = '<div class="stats">' +
+      stat(o.docs, '文档') + stat(o.md, 'markdown') + stat(o.html, 'html') +
+      stat(o.pdf, 'pdf') + stat(o.assets, '图片') + '</div>';
+    if (o.bundle && o.bundle.length) {
+      h += '<div class="files">';
+      o.bundle.forEach(function (f) {
+        h += '<a class="file" href="/files/' + encodeURI(o.dir + '/' + f.name) + '" target="_blank" rel="noreferrer">' +
+          '<span class="fname">' + esc(f.name) + '</span>' +
+          '<span class="fmeta">' + fmtSize(f.size) + ' · ' + fmtTime(f.mtime) + '</span></a>';
+      });
+      h += '</div>';
+    } else {
+      h += '<p class="empty">还没有合并文件</p>';
+    }
+    box.innerHTML = h;
+  }
+
+  function applyJob(j) {
+    var status = (j && j.status) || 'idle';
+    var map = {
+      idle: ['空闲', 'idle'], running: ['运行中', 'run'], done: ['已完成', 'ok'],
+      error: ['失败', 'bad'], stopped: ['已停止', 'warn']
+    };
+    var m = map[status] || map.idle;
+    var pill = $('pill');
+    pill.textContent = m[0];
+    pill.className = 'pill ' + m[1];
+    $('jobTag').textContent = status === 'running' ? (j.kind === 'bundle' ? '合并文档' : '导出文档') : '—';
+    if (j && j.serial) serial = j.serial;
+    $('serial').textContent = serial ? '流水号 ' + serial : '—';
+
+    var total = (j && j.progress && j.progress.total) || 0;
+    var done = (j && j.progress && j.progress.done) || 0;
+    var pct = total ? Math.round(done / total * 100) : (status === 'running' ? 6 : (status === 'done' ? 100 : 0));
+    var bar = $('bar');
+    bar.style.width = pct + '%';
+    bar.className = 'bar' + (status === 'error' ? ' bad' : status === 'done' ? ' ok' : status === 'stopped' ? ' warn' : '');
+
+    var text = '';
+    if (status === 'idle') text = '等待开始';
+    else if (total) text = done + ' / ' + total + ' 篇' + (j.progress.label ? ' · ' + j.progress.label : '');
+    else if (status === 'running') text = j.kind === 'bundle' ? '生成合并文档中…' : '准备中…';
+    else if (status === 'done') text = '全部完成';
+    else if (status === 'stopped') text = '已停止';
+    else text = '运行失败';
+    $('progressText').textContent = text;
+
+    if (status === 'running' && !jobStart && j.startedAt) jobStart = j.startedAt;
+    if (status !== 'running') jobStart = 0;
+    if (status !== 'running') $('elapsed').textContent = '';
+
+    var busy = status === 'running';
+    $('start').disabled = busy;
+    $('bundle').disabled = busy;
+    $('stop').disabled = !busy;
+
+    if (lastStatus === 'running' && status !== 'running') {
+      if (j && j.outDir) {
+        $('bout').value = j.outDir;
+        $('src').value = j.outDir + '/md';
+      }
+      refreshState();
+      if (status === 'done') toast('任务完成');
+      if (status === 'error') toast('任务失败，详见日志', true);
+    }
+    lastStatus = status;
+  }
+
+  function appendLine(l) {
+    var box = $('log');
+    var el = document.createElement('div');
+    el.className = 'ln ' + l.s;
+    el.textContent = l.t || ' ';
+    box.appendChild(el);
+    while (box.childNodes.length > 1500) box.removeChild(box.firstChild);
+    if ($('autoscroll').checked) box.scrollTop = box.scrollHeight;
+  }
+
+  function poll() {
+    var q = '/api/log?since=' + since + '&job=' + (lastJobId === null ? '' : lastJobId);
+    api(q).then(function (d) {
+      var j = d.job || { status: 'idle' };
+      if (j.id && j.id !== lastJobId) {
+        lastJobId = j.id;
+        since = 0;
+        $('log').innerHTML = '';
+        lastStatus = '';
+      }
+      (d.lines || []).forEach(function (l) {
+        if (l.i >= since) since = l.i + 1;
+        appendLine(l);
+      });
+      applyJob(j);
+    }).catch(function () { /* 服务重启时忽略 */ });
+  }
+
+  function renderRuns(runs, current) {
+    var sel = $('runSel');
+    var html = '<option value="">' + (runs.length ? '选择 wiki 目录（' + runs.length + ' 个）' : '还没有导出目录') + '</option>';
+    runs.forEach(function (r) {
+      html += '<option value="' + esc(r.dir) + '">' + esc(r.name) + ' · ' + r.docs + ' 篇</option>';
+    });
+    sel.innerHTML = html;
+    var hit = runs.filter(function (r) { return r.dir === current; })[0];
+    sel.value = hit ? hit.dir : '';
+  }
+
+  function refreshState() {
+    var dir = ($('bout').value || '').trim();
+    var q = '/api/state?cookie=' + encodeURIComponent(($('cookieFile').value || '').trim() || 'cookie.txt');
+    if (dir) q += '&dir=' + encodeURIComponent(dir);
+    return api(q).then(function (d) {
+      state = d;
+      $('rootPath').textContent = d.root;
+      $('rootPath').title = d.root;
+      renderCookie(d.cookie);
+      renderOut(d.out);
+      renderRuns(d.runs || [], d.out ? d.out.dir : '');
+      if (!dir && d.runs && d.runs.length) {
+        $('bout').value = d.runs[0].dir;
+        $('src').value = d.runs[0].dir + '/md';
+        renderRuns(d.runs, d.runs[0].dir);
+      }
+      applyJob(d.job);
+    }).catch(function (e) { toast(e.message, true); });
+  }
+
+  function collectFormats() {
+    var out = [];
+    Array.prototype.forEach.call(document.querySelectorAll('#formats input:checked'), function (c) {
+      out.push(c.value);
+    });
+    return out;
+  }
+
+  var treeData = null;
+  var treeForUrl = '';
+  var picked = new Set();
+
+  function treeRows() { return treeData ? treeData.entries : []; }
+
+  function updateTreeStat() {
+    var total = treeRows().length;
+    if (!total) { $('treeStat').textContent = '未读取 · 默认全部'; return; }
+    $('treeStat').textContent = '已选 ' + picked.size + ' / ' + total + ' 篇' + (picked.size === total ? '（全部）' : '');
+  }
+
+  function paintTree() {
+    var box = $('treeBox');
+    if (!treeData) {
+      box.className = 'tree empty';
+      box.textContent = '点「读取目录树」后可勾选要导出的文档；不读取则导出全部';
+      $('pickAll').disabled = true;
+      $('pickNone').disabled = true;
+      return;
+    }
+    var h = '';
+    treeData.entries.forEach(function (e, i) {
+      h += '<label class="tree-node' + (e.hasKids ? ' dir' : '') + '" data-i="' + i + '" style="padding-left:' + (e.depth * 18 + 6) + 'px">' +
+        '<input type="checkbox" data-wiki="' + esc(e.wiki) + '"' + (picked.has(e.wiki) ? ' checked' : '') + '>' +
+        '<span class="tname">' + esc(e.title) + '</span></label>';
+    });
+    box.className = 'tree';
+    box.innerHTML = h;
+    Array.prototype.forEach.call(box.querySelectorAll('input[type=checkbox]'), function (c) {
+      c.addEventListener('change', onTreeToggle);
+    });
+    $('pickAll').disabled = false;
+    $('pickNone').disabled = false;
+  }
+
+  function onTreeToggle(ev) {
+    var cb = ev.target;
+    var node = cb.closest('.tree-node');
+    var i = Number(node.getAttribute('data-i'));
+    var e = treeData.entries[i];
+    var on = cb.checked;
+    var targets = [i];
+    if (e.hasKids) {
+      for (var j = i + 1; j < treeData.entries.length && treeData.entries[j].depth > e.depth; j++) targets.push(j);
+    }
+    targets.forEach(function (k) {
+      var it = treeData.entries[k];
+      if (on) picked.add(it.wiki); else picked.delete(it.wiki);
+      var el = $('treeBox').querySelector('.tree-node[data-i="' + k + '"] input');
+      if (el) el.checked = on;
+    });
+    updateTreeStat();
+  }
+
+  function startJob(kind) {
+    var body;
+    if (kind === 'bundle') {
+      body = { src: $('src').value.trim(), out: $('bout').value.trim() };
+      if (!body.src) { toast('先选择一个 Wiki 目录', true); return; }
+    } else {
+      body = {
+        url: $('url').value.trim(),
+        out: $('out').value.trim(),
+        concurrency: Number($('concurrency').value),
+        formats: collectFormats(),
+        force: $('force').checked,
+        post: $('post').checked,
+        cookie: $('cookieFile').value.trim()
+      };
+      if (!body.url && !body.post) { toast('请填写 Wiki 链接', true); return; }
+      if (!body.post && !body.formats.length) { toast('至少选择一种导出格式', true); return; }
+      if (!body.post && treeData) {
+        if (treeForUrl !== body.url) { toast('Wiki 链接已变更，请重新读取目录树', true); return; }
+        if (picked.size === 0) { toast('至少勾选一篇文档，或点「全选」', true); return; }
+        if (picked.size < treeRows().length) body.only = Array.from(picked);
+      }
+    }
+    var url = kind === 'bundle' ? '/api/bundle' : '/api/run';
+    postJson(url, body).then(function (res) {
+      if (!res.ok) { toast((res.data && res.data.error) || '启动失败', true); return; }
+      resetAndPoll();
+    }).catch(function (e) { toast(e.message, true); });
+  }
+
+  /* 事件绑定 */
+  $('loadTree').addEventListener('click', function () {
+    var url = $('url').value.trim();
+    if (!url) { toast('先填写 Wiki 链接', true); return; }
+    var btn = $('loadTree');
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '读取中…';
+    $('treeStat').textContent = '正在读取目录树…';
+    api('/api/tree', { url: url, cookie: $('cookieFile').value.trim() }).then(function (res) {
+      treeData = res.data;
+      treeForUrl = url;
+      picked = new Set();
+      paintTree();
+      updateTreeStat();
+      toast('已读取 ' + treeData.entries.length + ' 篇');
+    }).catch(function (e) {
+      treeData = null;
+      treeForUrl = '';
+      picked = new Set();
+      paintTree();
+      $('treeStat').textContent = '读取失败：' + e.message;
+      toast(e.message, true);
+    }).then(function () { btn.disabled = false; btn.textContent = old; });
+  });
+
+  $('pickAll').addEventListener('click', function () {
+    if (!treeData) return;
+    picked = new Set(treeData.entries.map(function (e) { return e.wiki; }));
+    paintTree();
+    updateTreeStat();
+  });
+
+  $('pickNone').addEventListener('click', function () {
+    if (!treeData) return;
+    picked = new Set();
+    paintTree();
+    updateTreeStat();
+  });
+
+  $('start').addEventListener('click', function () { startJob('download'); });
+  $('bundle').addEventListener('click', function () { startJob('bundle'); });
+  $('stop').addEventListener('click', function () {
+    api('/api/stop', {}).then(function () { toast('正在停止…'); }).catch(function (e) { toast(e.message, true); });
+  });
+  $('refresh').addEventListener('click', function () { refreshState().then(function () { toast('统计已刷新'); }); });
+
+  $('saveCookie').addEventListener('click', function () {
+    var v = $('cookie').value.trim();
+    if (!v) { toast('先粘贴 cookie', true); return; }
+    api('/api/cookie', { cookie: v, file: $('cookieFile').value.trim() }).then(function (d) {
+      renderCookie(d.info);
+      $('cookie').value = '';
+      toast(d.info.hasCsrf ? 'cookie 已保存' : '已保存，但缺少 _csrf_token', !d.info.hasCsrf);
+      refreshState();
+    }).catch(function (e) { toast(e.message, true); });
+  });
+
+  $('openOut').addEventListener('click', function () {
+    api('/api/open', { path: ($('bout').value || '').trim() || 'out/wiki' })
+      .then(function () { toast('已打开目录'); })
+      .catch(function (e) { toast(e.message, true); });
+  });
+
+  $('preview').addEventListener('click', function () {
+    var dir = ($('bout').value || '').trim() || 'out/wiki';
+    window.open('/files/' + encodeURI(dir + '/html/index.html'), '_blank');
+  });
+
+  $('clear').addEventListener('click', function () { $('log').innerHTML = ''; });
+
+  $('saveLog').addEventListener('click', function () {
+    var text = Array.prototype.map.call($('log').childNodes, function (n) { return n.textContent; }).join('\n');
+    if (!text.trim()) { toast('日志为空', true); return; }
+    var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'feishu-wiki-dl-' + (serial || Date.now()) + '.log';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  });
+
+  $('runSel').addEventListener('change', function () {
+    var v = this.value;
+    if (!v) return;
+    $('bout').value = v;
+    $('src').value = v + '/md';
+    refreshState();
+  });
+
+  $('post').addEventListener('change', function () {
+    if (this.checked) {
+      var dir = ($('bout').value || '').trim();
+      if (dir) $('out').value = dir;
+    } else {
+      $('out').value = 'out/wiki';
+    }
+  });
+
+  $('bout').addEventListener('change', refreshState);
+  $('cookieFile').addEventListener('change', refreshState);
+
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      if (!$('start').disabled) startJob('download');
+    }
+  });
+
+  setInterval(function () {
+    if (!jobStart) return;
+    var s = Math.max(0, Math.floor((Date.now() - jobStart) / 1000));
+    var mm = Math.floor(s / 60), ss = s % 60;
+    $('elapsed').textContent = '已运行 ' + (mm < 10 ? '0' + mm : mm) + ':' + (ss < 10 ? '0' + ss : ss);
+  }, 1000);
+
+  refreshState();
+  poll();
+  setInterval(poll, 900);
+})();
+</script>
+</body>
+</html>

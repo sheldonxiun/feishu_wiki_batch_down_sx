@@ -1,0 +1,6 @@
+node_modules/
+cookie.txt
+*.log
+chk_*.png
+*.bak
+out/wiki/

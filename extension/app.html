@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>飞书 Wiki 批量导出 · Chrome 扩展</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>飞书 Wiki 批量导出</h1>
+    <span class="ver">Chrome 扩展版</span>
+  </div>
+  <div class="login" id="loginTag">未检测</div>
+</header>
+
+<main class="wrap">
+  <section class="card">
+    <div class="cardhead"><h2>导出配置</h2><span class="tag">读取当前浏览器登录态</span></div>
+    <div class="field">
+      <label for="url">Wiki 链接</label>
+      <input id="url" type="text" spellcheck="false" placeholder="https://xxx.feishu.cn/wiki/xxxxxxxx">
+    </div>
+    <div class="grid2">
+      <div class="field">
+        <label>导出格式</label>
+        <div class="chips" id="formats">
+          <label class="chip"><input type="checkbox" value="md" checked><span>Markdown</span></label>
+          <label class="chip"><input type="checkbox" value="html" checked><span>HTML</span></label>
+          <label class="chip"><input type="checkbox" value="pdf" checked><span>PDF</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <label for="concurrency">并发数</label>
+        <input id="concurrency" type="number" min="1" max="4" value="2">
+      </div>
+    </div>
+    <div class="field">
+      <div class="rowhead">
+        <label>文档范围</label>
+        <div class="mini">
+          <button id="loadTree" class="btn small ghost" type="button">读取目录树</button>
+          <button id="pickAll" class="btn small ghost" type="button" disabled>全选</button>
+          <button id="pickNone" class="btn small ghost" type="button" disabled>清空</button>
+        </div>
+      </div>
+      <div id="treeBox" class="tree empty">点「读取目录树」后可勾选要导出的文档；不读取则导出全部</div>
+      <p class="hint" id="treeStat" style="margin:6px 0 0">未读取 · 默认全部</p>
+    </div>
+
+    <label class="check"><input type="checkbox" id="merge" checked>导出后合并为 全部文档.md 与 index.html</label>
+    <div class="row">
+      <button id="pick" class="btn ghost">选择保存目录</button>
+      <span class="path" id="dirName">尚未选择</span>
+    </div>
+    <p class="hint">扩展只能在页面打开时写入文件，关闭页面会中断；重新打开需再次选择目录。合并 PDF 请用本地脚本 <code>tool/build-bundle.js</code>。</p>
+    <div class="actions">
+      <button id="start" class="btn primary">开始导出</button>
+      <button id="stop" class="btn" disabled>停止</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="cardhead"><h2>进度</h2><span class="tag" id="stat">待开始</span></div>
+    <div class="barwrap"><div class="bar" id="bar"></div></div>
+    <p class="current" id="current">—</p>
+    <div class="stats" id="stats">
+      <div><b id="sDocs">0</b><span>文档</span></div>
+      <div><b id="sFiles">0</b><span>文件</span></div>
+      <div><b id="sImages">0</b><span>图片</span></div>
+      <div><b id="sFail">0</b><span>失败</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="cardhead"><h2>运行日志</h2><button id="clear" class="btn small ghost">清屏</button></div>
+    <pre class="log" id="log"></pre>
+  </section>
+</main>
+
+<script src="lib/markdown-it.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

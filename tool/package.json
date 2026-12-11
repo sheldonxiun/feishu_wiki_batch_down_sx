@@ -1,0 +1,19 @@
+{
+  "name": "feishu-wiki-dl",
+  "version": "1.1.0",
+  "description": "批量下载飞书 Wiki 文档为 docx/pdf/markdown/html",
+  "main": "feishu-wiki-dl.js",
+  "bin": {
+    "feishu-wiki-dl": "feishu-wiki-dl.js"
+  },
+  "scripts": {
+    "ui": "node ui-server.js",
+    "download": "node feishu-wiki-dl.js",
+    "bundle": "node build-bundle.js"
+  },
+  "dependencies": {
+    "playwright": "^1.66.0",
+    "markdown-it": "^14.1.0"
+  },
+  "license": "MIT"
+}

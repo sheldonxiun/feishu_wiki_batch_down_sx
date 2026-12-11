@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "飞书 Wiki 批量导出",
+  "version": "1.0.0",
+  "description": "按飞书知识库目录树导出 md / html / pdf，编号平铺，可合并为单文档。",
+  "permissions": ["cookies", "storage"],
+  "host_permissions": ["https://*.feishu.cn/*"],
+  "action": { "default_title": "飞书 Wiki 批量导出" },
+  "background": { "service_worker": "background.js" }
+}
