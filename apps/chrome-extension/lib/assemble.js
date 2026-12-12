@@ -1,4 +1,4 @@
-// 渲染与合并：与 tool/build-bundle.js 的产物结构保持一致
+// 渲染与合并：与 apps/local-tool/build-bundle.js 的产物结构保持一致
 import { mapImageLinks } from './md-images.js';
 
 let mdInstance = null;

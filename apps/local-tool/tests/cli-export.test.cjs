@@ -78,3 +78,21 @@ for (const args of [['--post'], ['--post', '--url']]) {
     assert(!run.messages.some(line => /ENOENT|Invalid URL/.test(line)));
   });
 }
+
+for (const explicitLegacy of [false, true]) {
+  test('CLI 读取 .local 新凭据' + (explicitLegacy ? '并兼容旧 --cookie cookie.txt 参数' : '作为默认值'), async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'feishu-cli-local-cookie-'));
+    try {
+      fs.mkdirSync(path.join(directory, '.local'));
+      fs.writeFileSync(path.join(directory, '.local/cookie.txt'), 'session=test; _csrf_token=test');
+      const args = ['--url', 'https://example.feishu.cn/wiki/root', '--formats', 'html', '--serial', 'local'];
+      if (explicitLegacy) args.push('--cookie', 'cookie.txt');
+      const run = runCli(directory, args);
+      assert.equal(run.error, undefined);
+      await run.done;
+      assert.equal(run.closed, true);
+      assert.match(fs.readFileSync(path.join(directory, 'out/wiki/wiki-local-测试知识库/html/01-测试文档.html'), 'utf8'), /正文内容/);
+      assert.equal(fs.existsSync(path.join(directory, 'cookie.txt')), false);
+    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+  });
+}

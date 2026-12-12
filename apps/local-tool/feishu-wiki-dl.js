@@ -16,6 +16,7 @@ const MarkdownIt = require('markdown-it');
 const { extractDoc } = require('./lib/extract-dom');
 const { mapImageLinks } = require('./lib/md-images');
 const { redact } = require('./lib/redact');
+const { resolveCookieFile } = require('./lib/runtime-paths');
 
 const args = process.argv.slice(2);
 const opt = (name, def) => {
@@ -25,7 +26,7 @@ const opt = (name, def) => {
   return v && !v.startsWith('--') ? v : true;
 };
 const URL_ARG = opt('url');
-const COOKIE_ARG = opt('cookie', 'cookie.txt');
+const COOKIE_ARG = resolveCookieFile(process.cwd(), opt('cookie'));
 const OUT_BASE = String(opt('out', 'out/wiki'));
 let RUN_DIR = null;
 const dirOf = fmt => path.join(RUN_DIR, fmt);
@@ -431,7 +432,7 @@ async function main() {
         links.set(b.name, 'assets/' + base + '/files/' + name);
         console.log('    附件 ' + b.name + ' ' + (b.size / 1048576).toFixed(1) + 'MB');
       } catch (e) {
-        console.log('    附件失败 ' + b.name + ': ' + e.message);
+        console.log('    附件失败 ' + b.name + ': ' + redact(e.message));
       }
     }
     if (!links.size) return mdText;
@@ -493,7 +494,7 @@ async function main() {
         } catch (e) {
           if (e.message !== '无导出权限') {
             errs.push({ title: node.title, fmt: 'md', err: e.message });
-            console.log(label + ' md 失败: ' + e.message);
+            console.log(label + ' md 失败: ' + redact(e.message));
           } else {
             try {
               const r = await extractDoc(ctx, { url: host + '/wiki/' + node.wiki_token });
@@ -518,7 +519,7 @@ async function main() {
               console.log(label + ' 导出被禁止，已用页面提取（' + (r.data.blocks || 0) + ' 块）');
             } catch (e2) {
               errs.push({ title: node.title, fmt: 'md', err: '无导出权限且提取失败: ' + e2.message });
-              console.log(label + ' 提取失败: ' + e2.message);
+              console.log(label + ' 提取失败: ' + redact(e2.message));
             }
           }
         }
@@ -562,7 +563,7 @@ async function main() {
           }
         } catch (e) {
           errs.push({ title: node.title, fmt, err: e.message });
-          console.log(label + ' ' + fmt + ' 失败: ' + e.message);
+          console.log(label + ' ' + fmt + ' 失败: ' + redact(e.message));
         }
       }
 

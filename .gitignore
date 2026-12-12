@@ -6,3 +6,5 @@ chk_*.png
 *.bak
 out/wiki/
 .screenshot
+.openidea/
+.local/

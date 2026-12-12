@@ -1,5 +1,6 @@
 const path = require('path');
 const { chromium } = require('playwright');
+const { runtimePaths, resolveCookieFile, resolveProfileDir, migrateLocalData } = require('./runtime-paths');
 
 const LOGIN_TIMEOUT = 10 * 60 * 1000;
 const CHECK_INTERVAL = 2500;
@@ -74,18 +75,18 @@ async function verifySession(target, rawCookie, fetchImpl) {
 function createLoginFlow(options) {
   options = options || {};
   const rootDir = options.rootDir || process.cwd();
-  const profileDir = options.profileDir || path.join(rootDir, '.feishu-login-profile');
   const chromiumApi = options.chromiumApi || chromium;
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const verifyImpl = options.verifyImpl || ((target, cookie) => verifySession(target, cookie, fetchImpl));
   const readCookie = options.readCookie || (() => {
-    try { return require('fs').readFileSync(path.join(rootDir, 'cookie.txt'), 'utf8').trim(); }
+    try { return require('fs').readFileSync(resolveCookieFile(rootDir), 'utf8').trim(); }
     catch (_) { return ''; }
   });
   const writeCookie = options.writeCookie || (raw => {
     const fs = require('fs');
-    const file = path.join(rootDir, 'cookie.txt');
-    fs.writeFileSync(file, raw + '\n', 'utf8');
+    const file = runtimePaths(rootDir).cookieFile;
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, raw + '\n', { encoding: 'utf8', mode: 0o600 });
     try { fs.chmodSync(file, 0o600); } catch (_) { /* Windows permissions are managed by the user profile. */ }
   });
   const interval = options.interval == null ? CHECK_INTERVAL : options.interval;
@@ -175,6 +176,8 @@ function createLoginFlow(options) {
     attempt = active;
     state = { status: 'opening', message: '正在打开飞书登录窗口' };
     try {
+      if (!options.profileDir) migrateLocalData(rootDir);
+      const profileDir = options.profileDir || resolveProfileDir(rootDir);
       active.context = await chromiumApi.launchPersistentContext(profileDir, {
         channel: 'chrome',
         headless: false,

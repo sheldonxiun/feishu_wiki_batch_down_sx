@@ -29,4 +29,4 @@ Status: implemented
 
 用户完成登录后继续使用原 Wiki 页面，侧边栏仍不自动启动导出。刷新会重新加载原页面；仅在身份确认后执行一次，原页已离开目标 Wiki 时跳过。若浏览器拒绝刷新或关闭窗口，会在日志提示，仍更新侧边栏状态。
 
-`node --test chrome-extension/tests/*.test.cjs` 的 11 项回归全部通过，覆盖原标签页刷新、弹窗关闭、重复事件和标签页变化等边界。独立 Chromium 实际加载 MV3 扩展，使用真实 `tabs.reload`、`windows.remove` 验证原 Wiki 请求恰两次（初始加载与刷新）、原标签保留且登录弹窗关闭；该检查模拟身份确认与远端页面，不等同于扫码登录实测。真实扫码后的浏览器验收仍单独记录在 TODO。
+初次实现时，旧 `chrome-extension/tests/` 下的 11 项回归全部通过，覆盖原标签页刷新、弹窗关闭、重复事件和标签页变化等边界；测试现归 `apps/chrome-extension/tests/`，完整回归使用根命令 `npm test`。独立 Chromium 实际加载 MV3 扩展，使用真实 `tabs.reload`、`windows.remove` 验证原 Wiki 请求恰两次（初始加载与刷新）、原标签保留且登录弹窗关闭；该检查模拟身份确认与远端页面，不等同于扫码登录实测。真实扫码后的浏览器验收仍单独记录在 TODO。

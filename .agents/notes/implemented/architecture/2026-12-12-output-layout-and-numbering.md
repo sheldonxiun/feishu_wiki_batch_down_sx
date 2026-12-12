@@ -47,5 +47,5 @@ wiki-<流水号>-<名称>/
 
 - 52 篇分篇编号 01–52 连续无重复，`md/` 下除 `assets/` 外无子目录。
 - 53 个 md（52 分篇 + 合并版）共 2034 个图片链接全部可解析，`md/assets` 实存 1016 张。
-- 清理前实测：`html/index.html` 用 Chrome 打开时 1016 张图片全部 `naturalWidth > 0`；合并 PDF 918 页、132.7 MB。`html/` 与 `pdf/` 已于 2026-12-12 删除，当时仅保留本机 `md/`（当前整个 `out/wiki/` 不入库），需要时用 `tool/build-bundle.js --out <wiki目录>` 重建。
-- 复核命令：`node tool/build-bundle.js --out '<wiki目录>'`，再用 `md-images.js` 的 `mapImageLinks` 解析各 md 校验绝对路径存在。
+- 清理前实测：`html/index.html` 用 Chrome 打开时 1016 张图片全部 `naturalWidth > 0`；合并 PDF 918 页、132.7 MB。`html/` 与 `pdf/` 已于 2026-12-12 删除，当时仅保留本机 `md/`（当前整个 `out/wiki/` 不入库），需要时可按现有合并入口重建。
+- 当前复核命令（仓库根目录执行）：`npm run bundle -- --out "<wiki目录>"`，再用 `apps/local-tool/lib/md-images.js` 的 `mapImageLinks` 解析各 md 校验绝对路径存在。脚本位置见[唯一应用目录](2026-12-13-single-app-source-layout.md)；上述样本数量和 PDF 大小属于当时验证记录。

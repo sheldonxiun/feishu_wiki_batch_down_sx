@@ -6,7 +6,9 @@
 
 ## 文档
 
-- 本地入口位于 `tool/`，公共模块位于 `tool/lib/`；扩展位于 `chrome-extension/`，测试各归所属入口的 `tests/`。
+- 本地源码位于 `apps/local-tool/`，公共模块位于其 `lib/`；扩展源码位于 `apps/chrome-extension/`，测试各归所属应用的 `tests/`。
+- `apps/` 是唯一源码与运行目录；Chrome 直接加载 `apps/chrome-extension/`。不恢复根 `tool/`、`chrome-extension/` 或发布副本；根 npm 命令直接调用应用入口。
+- 本机凭据、登录配置、日志与临时截图统一归 `.local/`，不入库；旧数据迁移不得覆盖已有目标，失败时保留旧路径兼容。默认导出仍在 `out/wiki/`。
 - 开发文档与正式截图分别位于 `docs/`、`docs/images/`；临时截图不入库。
 - 按主题存入现有目录，需收录的笔记同步更新 `README.md` 导航。
 - 产物契约（目录结构、编号、文件命名、附件路径）变更时，同时更新 CLI、合并脚本、界面、扩展与相关 README。

@@ -8,8 +8,9 @@ Status: implemented
 
 ## Decision
 
-- 新增 `tool/lib/redact.js`：逐行把 `cookie` / `set-cookie` / `authorization` 头的值替换为 `[已隐藏]`，清除 ANSI 转义，再兜底替换 `session`、`session_list`、`passport_app_access_token`、`_csrf_token`、`swp_csrf_token` 的键值；`referer` 与 URL 保留，便于定位。
+- `apps/local-tool/lib/redact.js` 逐行把 `cookie` / `set-cookie` / `authorization` 头的值替换为 `[已隐藏]`，清除 ANSI 转义，再兜底替换 `session`、`session_list`、`passport_app_access_token`、`_csrf_token`、`swp_csrf_token` 的键值；`referer` 与 URL 保留，便于定位。
 - `feishu-wiki-dl.js` 在写 `_failed.json` 与打印失败汇总前统一调用 `redact`，控制台与界面日志同样得到脱敏结果。
+- 附件下载、Markdown 下载、正文提取和格式转换的中间错误日志也经过 `redact`，不能仅在最终汇总时处理；[功能回归](../testing/2026-12-13-engineering-gates-and-functional-regression.md)使用带凭据的下载异常验证标准输出与失败清单均不包含原值。
 - 已存在的 `_failed.json` 就地脱敏，保留失败标题与错误首行，去掉请求头细节。
 - `.gitignore` 通过忽略整个 `out/wiki/` 排除默认产物内的失败清单；自定义输出目录仍需单独检查是否入库。脱敏不依赖忽略规则。
 

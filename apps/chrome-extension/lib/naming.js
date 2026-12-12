@@ -1,4 +1,4 @@
-// 目录命名与树扁平化：与 tool/feishu-wiki-dl.js 的命名规则保持一致
+// 目录命名与树扁平化：与 apps/local-tool/feishu-wiki-dl.js 的命名规则保持一致
 export function safeName(s) {
   return String(s)
     .replace(/[\\/:*?"<>|\r\n\t]/g, '_')

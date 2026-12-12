@@ -2,6 +2,8 @@
 
 Status: implemented
 
+> 源码位置及根检查范围由[统一 apps 布局与兼容入口](2026-12-13-apps-layout-with-compatible-entrypoints.md)部分取代；旧目录与图标 URL 由[唯一应用目录](2026-12-13-single-app-source-layout.md)取代，凭据位置由[本机数据集中收纳](2026-12-13-local-runtime-data-directory.md)取代。下文记录原目录选择与当时验证；独立运行边界、正式文档截图分离及产物契约继续有效。
+
 ## Problem
 
 本地工具的公共模块与启动文件混放，根目录截图包含正式展示与临时调试图片；新开发者需要先了解历史才能找到运行、测试和文档入口。

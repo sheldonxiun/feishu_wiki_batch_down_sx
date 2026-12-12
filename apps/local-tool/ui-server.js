@@ -10,11 +10,12 @@ const path = require('path');
 const { spawn, execFile } = require('child_process');
 const { redact } = require('./lib/redact');
 const { createLoginFlow } = require('./lib/feishu-login');
+const { resolveCookieFile } = require('./lib/runtime-paths');
 
 const TOOL = __dirname;
-const ROOT = path.resolve(TOOL, '..');
+const ROOT = path.resolve(TOOL, '../..');
 const UI_DIR = path.join(TOOL, 'ui');
-const DEFAULT_COOKIE = 'cookie.txt';
+const DEFAULT_COOKIE = '.local/cookie.txt';
 const DEFAULT_OUT = 'out/wiki';
 const HOST = '127.0.0.1';
 const loginFlow = createLoginFlow({ rootDir: ROOT });
@@ -190,7 +191,7 @@ function stopJob() {
 
 /* ---------- cookie ---------- */
 function cookieFile(rel) {
-  return path.resolve(ROOT, rel || DEFAULT_COOKIE);
+  return resolveCookieFile(ROOT, rel);
 }
 
 function cookieInfo(rel) {
@@ -437,7 +438,7 @@ function serveStatic(res, rel) {
   const abs = path.resolve(ROOT, rel);
   if (abs !== ROOT && abs.indexOf(ROOT + path.sep) !== 0) return sendText(res, 403, 'forbidden');
   const relToRoot = path.relative(ROOT, abs);
-  if (['.git', '.feishu-login-profile'].includes(relToRoot.split(path.sep)[0])) return sendText(res, 404, 'not found');
+  if (['.git', '.local', '.feishu-login-profile'].includes(relToRoot.split(path.sep)[0].toLowerCase())) return sendText(res, 404, 'not found');
   if (path.basename(abs).toLowerCase() === 'cookie.txt') return sendText(res, 404, 'not found');
   let st;
   try { st = fs.statSync(abs); } catch (e) { return sendText(res, 404, 'not found'); }

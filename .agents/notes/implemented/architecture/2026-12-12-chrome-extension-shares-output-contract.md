@@ -12,7 +12,7 @@ Status: implemented
 
 ## Decision
 
-新增 `chrome-extension/`，MV3 扩展，全部导出逻辑在扩展页内完成：
+MV3 扩展的源码与加载目录为 `apps/chrome-extension/`（迁移边界见[唯一应用目录](2026-12-13-single-app-source-layout.md)），全部导出逻辑在扩展页内完成：
 
 - **形态**：点击工具栏图标由 `background.js` 通过 `sidePanel` 在当前窗口打开侧边栏，与 wiki 同屏常驻；不用 `action.default_popup`（失焦即销毁、导出中断），不用 service worker 承载业务（无 DOM 与 File System Access）。见 [扩展改为侧边栏常驻，无导出权限走 client_vars 接口](../feature/2026-12-12-extension-side-panel-and-client-vars.md)。
 - **鉴权**：`permissions: cookies` + `host_permissions: https://*.feishu.cn/*`，直接读浏览器登录态的 `session` 与 `_csrf_token`，请求带 `credentials: 'include'`，不再需要 `cookie.txt`。
@@ -40,4 +40,4 @@ Status: implemented
 - 逻辑单测：`flattenTree` 编号（01、02…）、含括号/空格的图片链接解析、`buildBundle` 的 nav/标题/相对路径、分篇 html 的 data URI 内嵌。
 - 页面：本地静态服务加载 `app.html`，六个脚本资源均 200，`markdown-it` 与 DOM 正常，无脚本错误。
 - 清单：`manifest.json` 字段齐全（MV3），`background.js`、`app.html` 与页面引用的资源都存在。
-- 本篇初次验证未覆盖真实接口与目录授权；后续实测见[侧边栏与内容接口](../feature/2026-12-12-extension-side-panel-and-client-vars.md)、[DNR 请求头修复](../bug-fix/2026-12-12-extension-referer-via-dnr.md)和[PDF 修复](../bug-fix/2026-12-12-extension-pdf-fallback.md)。大批量耗时仍需按[扩展说明](../../../../chrome-extension/README.md)实测。
+- 本篇初次验证未覆盖真实接口与目录授权；后续实测见[侧边栏与内容接口](../feature/2026-12-12-extension-side-panel-and-client-vars.md)、[DNR 请求头修复](../bug-fix/2026-12-12-extension-referer-via-dnr.md)和[PDF 修复](../bug-fix/2026-12-12-extension-pdf-fallback.md)。大批量耗时仍需按[扩展说明](../../../../apps/chrome-extension/README.md)实测。
