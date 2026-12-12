@@ -27,7 +27,8 @@ wiki-<流水号>-<名称>/
 - **平铺**：文件系统不再表达层级；层级只由编号顺序和 `_tree.json` 的 `depth` 表达。合并版标题层级与侧栏缩进仍读 `depth`。
 - **图片唯一源**：`md/assets/<base>/image-NN.png`。分篇 md 引用 `assets/<base>/<name>`；合并 md 同在 `md/` 根，引用不变；合并 html 在 `html/`，引用 `../md/assets/<base>/<name>`。
 - **`_tree.json` 位置**：`md/_tree.json`，`build-bundle.js` 默认 `--src=<out>/md`，合并产物分别写回 `md/`、`html/`、`pdf/`。
-- **界面契约**：`ui-server.js` 的下拉目录拼 `/md`，`--post` 校验 `md/_tree.json`，预览打开 `/html/index.html`，产物统计按 `md/全部文档.md`、`html/index.html`、`pdf/全部文档.pdf` 三项列。
+- **目录清单与格式选择**：CLI 无论选择哪种格式，都在写清单前创建 `md/`。仅选 HTML 或 PDF 时，`md/` 可只有清单和所需资源，不代表已保存 Markdown 正文；合并脚本仍需要 Markdown 分篇作为来源。
+- **本地界面契约**：服务端从本次任务目录扫描 `md/`、`html/`、`pdf/` 与资源，页面显示分类统计并提供打开目录；无历史目录下拉或 HTML 预览。CLI `--post` 仍校验 `md/_tree.json`。扩展复用目录与编号，但不写该清单，见[扩展产物契约](2026-12-12-chrome-extension-shares-output-contract.md)。
 - **PDF 打印**：`Page.printToPDF` 打开 `html/index.html`，相对路径依赖 `../md/assets`，因此 `md/` 与 `html/` 必须同层。
 
 ## Alternatives considered
@@ -39,12 +40,12 @@ wiki-<流水号>-<名称>/
 
 ## Consequences
 
-- **收益**：文件名全局唯一，可直接 `ls`、排序、grep 定位；三种格式可分别打包、压缩、分发；图片与目录清单集中在 `md/`，合并与补图脚本只认一个源。
-- **代价与已知上限**：标题自带的编号会叠加成 `04-01-前端Web开发…`；重新导出时编号按树顺序整体重算，不保证与旧目录同名，历史产物无法逐文件对比；`md/` 与 `html/` 分离后，单独拷走 `html/` 会失去图片（合并 html 用相对路径）。编号按 `padStart(2, '0')` 补零，文档超过 99 篇时 `100-` 与 `99-` 的字典序会倒置，遍历脚本必须按编号数值排序而不是直接 `sort`（当前 52 篇不受影响）。
+- **收益**：文件名全局唯一，可直接 `ls`、排序、grep 定位；可按格式浏览和清理；分发合并 HTML 时仍需携带 `md/assets/`；图片与目录清单集中在 `md/`，合并与补图脚本只认一个源。
+- **代价与已知上限**：标题自带的编号会叠加成 `04-01-前端Web开发…`；重新导出时编号按树顺序整体重算，不保证与旧目录同名，历史产物无法逐文件对比；`md/` 与 `html/` 分离后，单独拷走 `html/` 会失去图片（合并 html 用相对路径）。编号按 `padStart(2, '0')` 补零，文档超过 99 篇时 `100-` 与 `99-` 的字典序会倒置，遍历脚本必须按编号数值排序而不是直接 `sort`（原验证样本 52 篇不受影响）。
 
 ## Verification
 
 - 52 篇分篇编号 01–52 连续无重复，`md/` 下除 `assets/` 外无子目录。
 - 53 个 md（52 分篇 + 合并版）共 2034 个图片链接全部可解析，`md/assets` 实存 1016 张。
-- 清理前实测：`html/index.html` 用 Chrome 打开时 1016 张图片全部 `naturalWidth > 0`；合并 PDF 918 页、132.7 MB。`html/` 与 `pdf/` 已于 2026-12-12 删除，仓库只保留 `md/`，需要时用 `tool/build-bundle.js --out <wiki目录>` 重建。
+- 清理前实测：`html/index.html` 用 Chrome 打开时 1016 张图片全部 `naturalWidth > 0`；合并 PDF 918 页、132.7 MB。`html/` 与 `pdf/` 已于 2026-12-12 删除，当时仅保留本机 `md/`（当前整个 `out/wiki/` 不入库），需要时用 `tool/build-bundle.js --out <wiki目录>` 重建。
 - 复核命令：`node tool/build-bundle.js --out '<wiki目录>'`，再用 `md-images.js` 的 `mapImageLinks` 解析各 md 校验绝对路径存在。

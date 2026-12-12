@@ -9,13 +9,13 @@
  * 用法:
  *   node feishu-wiki-dl.js --url <wiki链接> --cookie <cookie文件> --out <输出目录> [--formats pdf,md,html] [--concurrency 3] [--force] [--post]
  */
-const { chromium } = require('playwright');
+const { chromium, request } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const MarkdownIt = require('markdown-it');
-const { extractDoc } = require('./extract-dom');
-const { mapImageLinks } = require('./md-images');
-const { redact } = require('./redact');
+const { extractDoc } = require('./lib/extract-dom');
+const { mapImageLinks } = require('./lib/md-images');
+const { redact } = require('./lib/redact');
 
 const args = process.argv.slice(2);
 const opt = (name, def) => {
@@ -45,7 +45,8 @@ const stamp = () => {
 const SERIAL_ARG = opt('serial', '');
 const SERIAL = typeof SERIAL_ARG === 'string' && SERIAL_ARG ? SERIAL_ARG : stamp();
 
-if (!URL_ARG && !POST_ONLY) {
+if (typeof URL_ARG !== 'string' || !URL_ARG.trim()) {
+  console.error('请提供 --url 飞书 Wiki 链接（--post 同样需要链接和有效 Cookie）');
   console.error('用法: node feishu-wiki-dl.js --url <wiki链接> --cookie cookie.txt --out out/wiki --formats pdf,md,html');
   console.error('    --out 为根目录，自动创建 wiki-<流水号>-<名称> 子目录；--post 时填已有 wiki 目录');
   console.error('    只处理已有 md（下载图片、重建 html）: 加 --post');
@@ -101,9 +102,24 @@ function mdToHtml(title, markdown) {
 }
 
 async function fetchFullTree(ctx, host, spaceId, anchor, referer) {
-  const mk = tok => host + '/space/api/wiki/v2/tree/get_info/?space_id=' + spaceId +
-    '&with_space=true&with_perm=true&expand_shortcut=true&need_shared=true&exclude_fields=5&with_deleted=true' +
-    (tok ? '&wiki_token=' + tok : '');
+  const mk = tok => host + '/space/api/wiki/v2/tree/get_info/?' + (spaceId ? 'space_id=' + encodeURIComponent(spaceId) + '&' : '') +
+    'with_space=true&with_perm=true&expand_shortcut=true&need_shared=true&exclude_fields=5&with_deleted=true' +
+    (tok ? '&wiki_token=' + encodeURIComponent(tok) : '');
+  const readPage = async tok => {
+    const response = await ctx.request.get(mk(tok), { headers: { referer }, timeout: 30000 });
+    if (!response.ok()) throw new Error('目录请求 HTTP ' + response.status() + '，请确认链接可访问、Cookie 有效');
+    let data;
+    try { data = await response.json(); }
+    catch (e) { throw new Error('目录接口未返回 JSON，请重新登录并更新 Cookie'); }
+    if (data.code === 5) {
+      throw new Error('飞书登录已失效，请点击「登录飞书」完成重新登录后，再读取目录树');
+    }
+    if (data.code !== 0 || !data.data || !data.data.tree) {
+      throw new Error('获取目录失败: ' + (data.msg || data.message || '返回数据缺少目录') +
+        '（code ' + data.code + '），请确认账号有权访问并更新 Cookie');
+    }
+    return data;
+  };
   const nodes = {};
   const childMap = {};
   let rootList = [];
@@ -115,8 +131,7 @@ async function fetchFullTree(ctx, host, spaceId, anchor, referer) {
     }
     if ((t.root_list || []).length && !rootList.length) rootList = t.root_list;
   };
-  const first = await (await ctx.request.get(mk(anchor), { headers: { referer } })).json();
-  if (!first.data || !first.data.tree) throw new Error('获取目录失败: ' + JSON.stringify(first).slice(0, 200));
+  const first = await readPage(anchor);
   merge(first.data.tree);
   const queried = new Set();
   for (let round = 0; round < 100; round++) {
@@ -125,7 +140,7 @@ async function fetchFullTree(ctx, host, spaceId, anchor, referer) {
     for (const n of pending) {
       queried.add(n.wiki_token);
       try {
-        const j = await (await ctx.request.get(mk(n.wiki_token), { headers: { referer } })).json();
+        const j = await readPage(n.wiki_token);
         if (j.data && j.data.tree) merge(j.data.tree);
       } catch (e) { /* 忽略单个节点失败 */ }
     }
@@ -171,25 +186,26 @@ async function main() {
   if (!cookies.length) throw new Error('cookie 文件为空: ' + COOKIE_ARG);
   console.log('Wiki 流水号 ' + SERIAL + ' · ' + new Date().toLocaleString('zh-CN', { hour12: false }));
 
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
-  const ctx = await browser.newContext({ locale: 'zh-CN', acceptDownloads: true });
-  await ctx.addCookies(cookies.map(c => ({ name: c.name, value: c.value, domain: '.feishu.cn', path: '/', secure: true, httpOnly: false, sameSite: 'Lax' })));
-
-  const page = await ctx.newPage();
-  let treeReq = null;
-  page.on('request', r => { if (/\/space\/api\/wiki\/v2\/tree\/get_info\//.test(r.url())) treeReq = r.url(); });
-  await page.goto(URL_ARG, { waitUntil: 'domcontentloaded', timeout: 90000 });
-  for (let i = 0; i < 30 && !treeReq; i++) await sleep(1000);
-  if (!treeReq) throw new Error('未能识别 wiki 空间信息，请确认链接可访问、cookie 有效');
-  const u = new URL(treeReq);
-  const spaceId = u.searchParams.get('space_id');
-  const anchor = u.searchParams.get('wiki_token');
+  const u = new URL(URL_ARG);
+  const tokenMatch = u.pathname.match(/^\/wiki\/([A-Za-z0-9]+)\/?$/);
+  if (u.protocol !== 'https:' || !/(^|\.)feishu\.cn$/i.test(u.hostname) || !tokenMatch) {
+    throw new Error('请填写有效的飞书 Wiki 链接（https://租户.feishu.cn/wiki/文档标识）');
+  }
+  const anchor = tokenMatch[1];
   const host = u.origin;
-  const csrf = (await ctx.cookies()).find(c => c.name === '_csrf_token');
+  const csrf = cookies.find(c => c.name === '_csrf_token');
   if (!csrf) throw new Error('cookie 中缺少 _csrf_token，请从浏览器重新复制');
   const referer = URL_ARG;
+  const storageState = { cookies: cookies.map(c => ({ name: c.name, value: c.value, domain: '.feishu.cn', path: '/', secure: true, httpOnly: false, sameSite: 'Lax', expires: -1 })), origins: [] };
+  const browser = LIST_ONLY ? null : await chromium.launch({ channel: 'chrome', headless: true });
+  let ctx;
+  try {
+  ctx = LIST_ONLY
+    ? { request: await request.newContext({ storageState, timeout: 30000 }) }
+    : await browser.newContext({ locale: 'zh-CN', acceptDownloads: true, storageState });
 
-  const { nodes, childMap, rootList, meta } = await fetchFullTree(ctx, host, spaceId, anchor, referer);
+  const { nodes, childMap, rootList, meta } = await fetchFullTree(ctx, host, null, anchor, referer);
+  const spaceId = meta.space_id || '';
   const entries = flattenTree(buildTree(nodes, childMap, rootList));
 
   // --list：只输出目录清单供界面勾选，不创建目录、不导出
@@ -199,7 +215,6 @@ async function main() {
       entries: entries.map(e => ({ title: e.node.title, base: e.base, depth: e.depth, hasKids: e.hasKids, wiki: e.node.wiki_token }))
     };
     process.stdout.write(JSON.stringify(out));
-    await browser.close();
     return;
   }
 
@@ -233,6 +248,7 @@ async function main() {
   }
 
   const treePath = path.join(dirOf('md'), '_tree.json');
+  fs.mkdirSync(path.dirname(treePath), { recursive: true });
   const newTree = JSON.stringify(entries.map(e => ({ title: e.node.title, base: e.base, depth: e.depth, hasKids: e.hasKids, obj: e.node.obj_token, wiki: e.node.wiki_token })), null, 1);
   const tokens = list => { try { return JSON.parse(list).map(e => e.wiki).join(','); } catch (err) { return ''; } };
   if (fs.existsSync(treePath) && tokens(fs.readFileSync(treePath, 'utf8')) !== entries.map(e => e.node.wiki_token).join(',')) {
@@ -570,7 +586,10 @@ async function main() {
     for (const f of safeFailed) console.log(' - ' + f.title + ' [' + f.fmt + '] ' + f.err);
     fs.writeFileSync(path.join(RUN_DIR, '_failed.json'), JSON.stringify(safeFailed, null, 2));
   }
-  await browser.close();
+  } finally {
+    if (browser) await browser.close();
+    else if (ctx) await ctx.request.dispose();
+  }
 }
 
-main().catch(e => { console.error('ERROR:', e.message); process.exit(1); });
+main().catch(e => { console.error('ERROR:', redact(e.message)); process.exit(1); });

@@ -1,4 +1,4 @@
-// markdown 图片链接解析：正确处理路径中的括号与空格（与 tool/md-images.js 一致）
+// markdown 图片链接解析：正确处理路径中的括号与空格（与 tool/lib/md-images.js 一致）
 export function wrapDest(p) {
   return /[\s()<>]/.test(p) ? '<' + p.replace(/[<>]/g, '') + '>' : p;
 }

@@ -14,7 +14,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const MarkdownIt = require('markdown-it');
-const { mapImageLinks } = require('./md-images');
+const { mapImageLinks } = require('./lib/md-images');
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf('--' + n); if (i === -1) return d; const v = args[i + 1]; return v && !v.startsWith('--') ? v : true; };

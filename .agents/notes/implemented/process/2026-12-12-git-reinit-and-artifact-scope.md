@@ -2,6 +2,8 @@
 
 Status: implemented
 
+> 历史记录：本文保留当时的仓库重建原因和验证结果，不代表当前入库或推送规则。当前 `.gitignore` 忽略整个 `out/wiki/`，Git 操作遵循根目录 `AGENTS.md`，不得沿用下文历史强推命令。
+
 ## Problem
 
 旧仓库 `.git` 达 757 MB。历史里包含每次导出生成的 PDF（76 MB 起）与合并 html，一次 PDF 重建就产生整文件 diff，仓库无法快速克隆，也让后续任何历史操作成本失控。
@@ -12,7 +14,7 @@ Status: implemented
 
 - 历史重建方式：`git checkout --orphan initial` → `git add -A` → `git commit` → 删除旧 `main` → 重命名分支 → `git reflog expire --expire=now --all` → `git gc --prune=now`。直接移动或删除 `.git` 因文件被占用失败，orphan + gc 是等效手段。
 - 入库范围：只收 `out/wiki/*/md/`（含 `assets/` 的 1016 张图片，共约 148 MB）与代码、文档；`html/`、`pdf/` 由 `.gitignore` 的 `out/wiki/*/html/`、`out/wiki/*/pdf/` 忽略。
-- 当前状态：基线提交 `b3766e2`（1087 个文件），随后的笔记提交 `924310a` 只新增 `.agents/` 与文档，产物范围不变；`.git` 152 MB，`git fsck --strict --full` 通过。
+- 当时状态：基线提交 `b3766e2`（1087 个文件），随后的笔记提交 `924310a` 只新增 `.agents/` 与文档，产物范围不变；`.git` 152 MB，`git fsck --strict --full` 通过。
 - 旧历史以 `git bundle` 备份于仓库外，经确认后已删除，不保留第二份历史。
 
 ## Alternatives considered

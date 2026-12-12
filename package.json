@@ -1,0 +1,13 @@
+{
+  "name": "feishu-wiki-batch-export",
+  "private": true,
+  "description": "飞书 Wiki 批量导出：Chrome 扩展、本地网页与 CLI",
+  "scripts": {
+    "setup": "npm --prefix tool ci",
+    "ui": "node tool/ui-server.js",
+    "download": "node tool/feishu-wiki-dl.js",
+    "bundle": "node tool/build-bundle.js",
+    "test": "node --test tool/tests/*.test.cjs chrome-extension/tests/*.test.cjs",
+    "check": "node --check tool/ui-server.js && node --check tool/feishu-wiki-dl.js && node --check tool/build-bundle.js && node --check chrome-extension/app.js && node --check chrome-extension/background.js && git diff --check"
+  }
+}

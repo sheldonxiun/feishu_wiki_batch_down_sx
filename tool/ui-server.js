@@ -8,6 +8,8 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
+const { redact } = require('./lib/redact');
+const { createLoginFlow } = require('./lib/feishu-login');
 
 const TOOL = __dirname;
 const ROOT = path.resolve(TOOL, '..');
@@ -15,6 +17,7 @@ const UI_DIR = path.join(TOOL, 'ui');
 const DEFAULT_COOKIE = 'cookie.txt';
 const DEFAULT_OUT = 'out/wiki';
 const HOST = '127.0.0.1';
+const loginFlow = createLoginFlow({ rootDir: ROOT });
 
 const argv = process.argv.slice(2);
 function argVal(name, def) {
@@ -83,15 +86,14 @@ function jobBrief() {
   };
 }
 
-function startJob(kind, script, cliArgs, serial) {
+function startJob(kind, script, cliArgs, serial, options) {
   if (running()) return { error: '已有任务在运行，请先等待完成或点击停止' };
-  const file = path.join(TOOL, script);
-  if (!fs.existsSync(file)) return { error: '脚本不存在: ' + script };
-
-  job = {
+  if (!fs.existsSync(path.join(TOOL, script))) return { error: '脚本不存在: ' + script };
+  options = options || {};
+  const current = job = {
     id: ++seq,
     serial: serial || stamp(),
-    outDir: null,
+    outDir: options.outDir || null,
     kind: kind,
     status: 'running',
     stopped: false,
@@ -103,43 +105,71 @@ function startJob(kind, script, cliArgs, serial) {
     exitCode: null
   };
 
-  let child;
-  try {
-    child = spawn(process.execPath, [file].concat(cliArgs), { cwd: ROOT, windowsHide: true });
-  } catch (e) {
-    job.status = 'error';
-    job.endedAt = Date.now();
-    addLine('err', '启动失败: ' + e.message);
-    return { error: '启动失败: ' + e.message };
+  function finish(code) {
+    if (job !== current) return;
+    current.exitCode = code;
+    current.status = current.stopped ? 'stopped' : (code === 0 ? 'done' : 'error');
+    current.endedAt = Date.now();
+    current.child = null;
+    addLine('sys', current.stopped ? '—— 任务已停止 ——' :
+      (code === 0 ? '—— 任务完成 ——' : '—— 任务结束，退出码 ' + code + ' ——'));
   }
-  job.child = child;
-  addLine('sys', 'Wiki 流水号 ' + job.serial + ' · ' + new Date(job.startedAt).toLocaleString('zh-CN', { hour12: false }));
 
-  const buf = { out: '', err: '' };
-  function feed(stream, chunk) {
-    buf[stream] += chunk.toString('utf8');
-    let i;
-    while ((i = buf[stream].indexOf('\n')) >= 0) {
-      addLine(stream, buf[stream].slice(0, i).replace(/\r$/, ''));
-      buf[stream] = buf[stream].slice(i + 1);
+  function launch(stageScript, stageArgs, autoBundle) {
+    let child;
+    try {
+      child = spawn(process.execPath, [path.join(TOOL, stageScript)].concat(stageArgs), { cwd: ROOT, windowsHide: true });
+    } catch (e) {
+      addLine('err', '启动失败: ' + redact(e.message));
+      finish(1);
+      return { error: '启动失败: ' + redact(e.message) };
     }
-  }
-  child.stdout.on('data', function (c) { feed('out', c); });
-  child.stderr.on('data', function (c) { feed('err', c); });
-  child.on('error', function (e) { addLine('err', '进程错误: ' + e.message); });
-  child.on('close', function (code) {
-    if (!job) return;
-    ['out', 'err'].forEach(function (s) {
-      if (buf[s].trim()) { addLine(s, buf[s].trim()); buf[s] = ''; }
+    current.child = child;
+    const active = () => job === current && current.child === child;
+    const buf = { out: '', err: '' };
+    function feed(stream, chunk) {
+      if (!active()) return;
+      buf[stream] += chunk.toString('utf8');
+      let i;
+      while ((i = buf[stream].indexOf('\n')) >= 0) {
+        addLine(stream, redact(buf[stream].slice(0, i).replace(/\r$/, '')));
+        buf[stream] = buf[stream].slice(i + 1);
+      }
+    }
+    child.stdout.on('data', function (c) { feed('out', c); });
+    child.stderr.on('data', function (c) { feed('err', c); });
+    let processError = false;
+    child.on('error', function (e) {
+      if (!active()) return;
+      processError = true;
+      addLine('err', '进程错误: ' + redact(e.message));
     });
-    job.exitCode = code;
-    job.status = job.stopped ? 'stopped' : (code === 0 ? 'done' : 'error');
-    job.endedAt = Date.now();
-    job.child = null;
-    addLine('sys', code === 0 ? '—— 任务完成 ——' : '—— 任务结束，退出码 ' + code + ' ——');
-  });
+    child.on('close', function (code) {
+      if (!active()) return;
+      ['out', 'err'].forEach(function (stream) {
+        if (buf[stream].trim()) { addLine(stream, redact(buf[stream].trim())); buf[stream] = ''; }
+      });
+      if (processError) code = 1;
+      if (code === 0 && !current.stopped && autoBundle) {
+        const runDir = current.outDir && path.resolve(ROOT, current.outDir);
+        if (!runDir || !fs.existsSync(path.join(runDir, 'md', '_tree.json'))) {
+          addLine('err', '无法自动合并：本次导出目录缺少 md/_tree.json');
+          finish(1);
+          return;
+        }
+        current.kind = 'bundle';
+        current.progress = { done: 0, total: 0, label: '分篇导出结束，正在生成合并文档…' };
+        addLine('sys', '分篇导出结束，自动生成合并文档…');
+        launch('build-bundle.js', ['--src', path.join(runDir, 'md'), '--out', runDir], false);
+        return;
+      }
+      finish(code);
+    });
+    return { ok: true, id: current.id };
+  }
 
-  return { ok: true, id: job.id };
+  addLine('sys', 'Wiki 流水号 ' + current.serial + ' · ' + new Date(current.startedAt).toLocaleString('zh-CN', { hour12: false }));
+  return launch(script, cliArgs, options.autoBundle);
 }
 
 function stopJob() {
@@ -187,17 +217,6 @@ function cookieInfo(rel) {
   return info;
 }
 
-function saveCookie(rel, raw) {
-  let v = String(raw || '').trim();
-  if (!v) return { error: 'cookie 为空' };
-  v = v.replace(/^cookie\s*:\s*/i, '').replace(/[\r\n]+/g, '; ').replace(/;\s*;/g, ';').trim();
-  if (v.indexOf('=') === -1) return { error: '格式不对，应为 name=value; name2=value2' };
-  const file = cookieFile(rel);
-  fs.writeFileSync(file, v + '\n', 'utf8');
-  try { fs.chmodSync(file, 0o600); } catch (e) { /* Windows 忽略 */ }
-  return { ok: true, info: cookieInfo(rel) };
-}
-
 /* ---------- 产物统计 ---------- */
 function countFiles(dir, max) {
   let n = 0;
@@ -226,9 +245,14 @@ function scanOut(rel) {
     html: 0,
     pdf: 0,
     assets: 0,
+    failed: 0,
     bundle: []
   };
   if (!info.exists) return info;
+  try {
+    const failures = JSON.parse(fs.readFileSync(path.join(dir, '_failed.json'), 'utf8'));
+    if (Array.isArray(failures)) info.failed = failures.length;
+  } catch (_) { /* No failure manifest exists before the first failed export. */ }
 
   const treeFile = [path.join(dir, 'md', '_tree.json'), path.join(dir, '_tree.json')].filter(function (p) {
     return fs.existsSync(p);
@@ -322,8 +346,8 @@ function handleRun(b) {
     try { new URL(url); } catch (e) { return { error: '链接格式不对' }; }
   }
   const out = String(b.out || DEFAULT_OUT).trim() || DEFAULT_OUT;
-  const cookie = String(b.cookie || DEFAULT_COOKIE).trim() || DEFAULT_COOKIE;
-  if (!cookieInfo(cookie).exists) return { error: '找不到 ' + cookie + '，请先在「登录凭据」里保存 cookie' };
+  const cookie = DEFAULT_COOKIE;
+  if (!cookieInfo(cookie).exists) return { error: '请先点击「登录飞书」完成登录' };
 
   if (post) {
     const base = path.resolve(ROOT, out);
@@ -338,28 +362,34 @@ function handleRun(b) {
   const cli = [];
   if (url) cli.push('--url', url);
   cli.push('--cookie', cookie, '--out', out);
-  if (!post) cli.push('--formats', formats.join(','));
+  // 自动合并需要 Markdown 源，即使分篇仅选择 HTML 或 PDF 也一并生成。
+  if (!post) cli.push('--formats', [...new Set(formats.concat('md'))].join(','));
   cli.push('--concurrency', String(concurrency));
   if (force) cli.push('--force');
   if (post) cli.push('--post');
   if (only.length) cli.push('--only', only.join(','));
   cli.push('--serial', serial);
-  return startJob('download', 'feishu-wiki-dl.js', cli, serial);
+  return startJob('download', 'feishu-wiki-dl.js', cli, serial, { autoBundle: true, outDir: post ? out : null });
 }
 
 function handleTree(b) {
   const url = String(b.url || '').trim();
-  const cookie = String(b.cookie || DEFAULT_COOKIE).trim() || DEFAULT_COOKIE;
+  const cookie = DEFAULT_COOKIE;
   if (!url) return Promise.resolve({ error: '请填写 Wiki 链接' });
   try { new URL(url); } catch (e) { return Promise.resolve({ error: '链接格式不对' }); }
-  if (!cookieInfo(cookie).exists) return Promise.resolve({ error: '找不到 ' + cookie + '，请先保存 cookie' });
+  if (!cookieInfo(cookie).exists) return Promise.resolve({ error: '请先点击「登录飞书」完成登录' });
   return new Promise(function (resolve) {
     execFile(process.execPath, [path.join(TOOL, 'feishu-wiki-dl.js'), '--list', '--url', url, '--cookie', cookie], {
       cwd: ROOT, timeout: 180000, maxBuffer: 30 * 1024 * 1024, windowsHide: true
     }, function (err, stdout, stderr) {
       if (err) {
-        const tail = String(stderr || '').trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ');
-        resolve({ error: '读取目录失败: ' + (tail || err.message) });
+        if (err.code === 'ETIMEDOUT' || (err.killed && err.signal === 'SIGTERM')) {
+          resolve({ error: '读取目录超时（180 秒），请检查网络后重试' });
+          return;
+        }
+        const lines = redact(stderr || '').trim().split(/\r?\n/).filter(Boolean);
+        const detail = lines.find(line => /^ERROR:/.test(line)) || redact(err.message || '未知错误').split(/\r?\n/)[0];
+        resolve({ error: '读取目录失败: ' + detail.replace(/^ERROR:\s*/, '') });
         return;
       }
       try { resolve({ ok: true, data: JSON.parse(stdout) }); }
@@ -407,7 +437,7 @@ function serveStatic(res, rel) {
   const abs = path.resolve(ROOT, rel);
   if (abs !== ROOT && abs.indexOf(ROOT + path.sep) !== 0) return sendText(res, 403, 'forbidden');
   const relToRoot = path.relative(ROOT, abs);
-  if (relToRoot.split(path.sep)[0] === '.git') return sendText(res, 404, 'not found');
+  if (['.git', '.feishu-login-profile'].includes(relToRoot.split(path.sep)[0])) return sendText(res, 404, 'not found');
   if (path.basename(abs).toLowerCase() === 'cookie.txt') return sendText(res, 404, 'not found');
   let st;
   try { st = fs.statSync(abs); } catch (e) { return sendText(res, 404, 'not found'); }
@@ -446,6 +476,7 @@ const server = http.createServer(function (req, res) {
       return serveStatic(res, decodeURIComponent(p.slice('/files/'.length)));
     }
     if (p === '/api/state') {
+      void loginFlow.refreshSession(u.searchParams.get('url'));
       const runs = listRuns(DEFAULT_OUT);
       const dir = u.searchParams.get('dir') || (runs[0] ? runs[0].dir : DEFAULT_OUT);
       return sendJson(res, 200, {
@@ -453,6 +484,7 @@ const server = http.createServer(function (req, res) {
         base: DEFAULT_OUT,
         defaults: { out: DEFAULT_OUT, cookie: DEFAULT_COOKIE },
         cookie: cookieInfo(u.searchParams.get('cookie') || DEFAULT_COOKIE),
+        login: loginFlow.snapshot(),
         out: scanOut(dir),
         runs: runs,
         job: jobBrief()
@@ -462,11 +494,16 @@ const server = http.createServer(function (req, res) {
       return sendJson(res, 200, cookieInfo(u.searchParams.get('file') || DEFAULT_COOKIE));
     }
     if (p === '/api/log') {
+      void loginFlow.refreshSession(u.searchParams.get('url'));
       const wantJob = u.searchParams.get('job');
       let since = Number(u.searchParams.get('since')) || 0;
       if (!job || (wantJob && wantJob !== String(job.id))) since = 0;
       const lines = job ? job.lines.filter(function (l) { return l.i >= since; }) : [];
-      return sendJson(res, 200, { job: jobBrief(), lines: lines, total: job ? job.lineCount : 0 });
+      return sendJson(res, 200, {
+        job: jobBrief(), lines: lines, total: job ? job.lineCount : 0,
+        login: loginFlow.snapshot(), cookie: cookieInfo(DEFAULT_COOKIE),
+        out: job && job.outDir ? scanOut(job.outDir) : null
+      });
     }
     return sendText(res, 404, 'not found');
   }
@@ -486,9 +523,14 @@ const server = http.createServer(function (req, res) {
         return sendJson(res, r.error ? 400 : 200, r);
       }
       if (p === '/api/stop') return sendJson(res, 200, stopJob());
-      if (p === '/api/cookie') {
-        const r = saveCookie(b.file || DEFAULT_COOKIE, b.cookie);
-        return sendJson(res, r.error ? 400 : 200, r);
+      if (p === '/api/login') {
+        if (req.headers.origin !== 'http://' + HOST + ':' + PORT) {
+          return sendJson(res, 403, { error: '登录请求来源无效，请从本地界面发起' });
+        }
+        const action = b.action === 'cancel' ? loginFlow.cancel() : loginFlow.start(b.url);
+        action.then(function (r) { sendJson(res, r.error ? 400 : 200, r); })
+          .catch(function (e) { sendJson(res, 500, { error: redact(e && e.message || e) }); });
+        return;
       }
       if (p === '/api/open') {
         const r = handleOpen(b);
@@ -506,6 +548,8 @@ server.on('error', function (e) {
   else console.error('服务启动失败: ' + e.message);
   process.exit(1);
 });
+
+server.on('close', function () { void loginFlow.close(); });
 
 server.listen(PORT, HOST, function () {
   const url = 'http://' + HOST + ':' + PORT + '/';

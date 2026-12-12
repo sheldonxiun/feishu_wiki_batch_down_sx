@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>飞书 Wiki 批量导出 · Chrome 扩展</title>
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <span class="session-label">登录状态</span>
+  <button id="openLogin" class="btn small ghost" type="button">登录飞书</button>
+  <div class="login" id="loginTag">未检测</div>
+</header>
+
+<main class="wrap">
+  <section class="card">
+    <div class="cardhead"><h2>导出设置</h2></div>
+    <div class="field wiki-field">
+      <label for="url">Wiki 链接</label>
+      <input id="url" type="text" spellcheck="false" placeholder="https://xxx.feishu.cn/wiki/xxxxxxxx">
+      <button id="useCurrent" class="btn small ghost" type="button" title="使用当前标签页的 Wiki 链接">用当前页</button>
+    </div>
+    <div class="field">
+      <div class="rowhead tree-head">
+        <label>文档范围</label>
+        <div class="mini">
+          <button id="loadTree" class="btn small ghost" type="button">刷新目录</button>
+          <button id="pickAll" class="btn small ghost" type="button" disabled>全选</button>
+          <button id="pickNone" class="btn small ghost" type="button" disabled>取消全选</button>
+          <span id="treeStat">[未读取目录]</span>
+        </div>
+      </div>
+      <div id="treeBox" class="tree empty">打开 Wiki 页面或粘贴链接，自动读取目录</div>
+    </div>
+
+    <div class="grid2">
+      <div class="field">
+        <label>导出格式</label>
+        <div class="chips" id="formats">
+          <label class="chip" title="Markdown"><input type="checkbox" value="md" checked><span>MD</span></label>
+          <label class="chip"><input type="checkbox" value="html"><span>HTML</span></label>
+          <label class="chip"><input type="checkbox" value="pdf"><span>PDF</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <label for="concurrency">并发数</label>
+        <input id="concurrency" type="number" min="1" max="3" value="2">
+      </div>
+    </div>
+    <div class="row">
+      <button id="pick" class="btn ghost">选择目录</button>
+      <span class="path" id="dirName">未选择保存位置</span>
+    </div>
+    <div class="actions">
+      <button id="start" class="btn primary">开始导出</button>
+      <button id="stop" class="btn" disabled>停止</button>
+    </div>
+    <details class="help">
+      <summary>导出说明</summary>
+      <p class="hint">未勾选时导出全部文档；完成后自动合并为 <code>全部文档.md</code> 和 <code>index.html</code>。</p>
+      <p class="hint">PDF 优先使用原生导出，不可用时生成图像 PDF。合并 PDF 也为图像版，文字不可搜索，排版可能与原文不同。</p>
+      <p class="hint">导出时请保持侧边栏打开；关闭或刷新会中断导出，之后需重新选择保存目录。</p>
+    </details>
+  </section>
+
+  <section class="card">
+    <div class="cardhead progress-head">
+      <h2>进度</h2>
+      <div class="barwrap"><div class="bar" id="bar"></div></div>
+      <span class="tag" id="stat" role="status">未下载</span>
+      <div class="stats" id="stats">
+        <div><span>文档</span><b id="sDocs">0</b></div>
+        <div><span>文件</span><b id="sFiles">0</b></div>
+        <div><span>图片</span><b id="sImages">0</b></div>
+        <div><span>失败</span><b id="sFail">0</b></div>
+      </div>
+    </div>
+    <div class="download-log"><span class="download-label">下载日志</span><p class="current" id="current" aria-live="polite">—</p></div>
+  </section>
+
+  <section class="card">
+    <div class="cardhead"><h2>运行日志</h2><button id="clear" class="btn small ghost">清空日志</button></div>
+    <pre class="log" id="log"></pre>
+  </section>
+</main>
+
+<script src="lib/markdown-it.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

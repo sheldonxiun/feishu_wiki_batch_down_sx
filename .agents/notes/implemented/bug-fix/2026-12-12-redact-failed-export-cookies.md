@@ -8,10 +8,10 @@ Status: implemented
 
 ## Decision
 
-- 新增 `tool/redact.js`：逐行把 `cookie` / `set-cookie` / `authorization` 头的值替换为 `[已隐藏]`，清除 ANSI 转义，再兜底替换 `session`、`session_list`、`passport_app_access_token`、`_csrf_token`、`swp_csrf_token` 的键值；`referer` 与 URL 保留，便于定位。
+- 新增 `tool/lib/redact.js`：逐行把 `cookie` / `set-cookie` / `authorization` 头的值替换为 `[已隐藏]`，清除 ANSI 转义，再兜底替换 `session`、`session_list`、`passport_app_access_token`、`_csrf_token`、`swp_csrf_token` 的键值；`referer` 与 URL 保留，便于定位。
 - `feishu-wiki-dl.js` 在写 `_failed.json` 与打印失败汇总前统一调用 `redact`，控制台与界面日志同样得到脱敏结果。
 - 已存在的 `_failed.json` 就地脱敏，保留失败标题与错误首行，去掉请求头细节。
-- `.gitignore` 增加 `out/wiki/*/_failed.json`，失败记录只留在本机。
+- `.gitignore` 通过忽略整个 `out/wiki/` 排除默认产物内的失败清单；自定义输出目录仍需单独检查是否入库。脱敏不依赖忽略规则。
 
 ## Alternatives considered
 
@@ -22,11 +22,11 @@ Status: implemented
 
 ## Consequences
 
-- **收益**：失败记录可以安全查看、随产物目录一起归档；错误类型、下载 URL、referer 仍可用于定位，本机 `_failed.json` 从约 12 KB 降到 2 KB。
+- **收益**：失败记录不再包含已知凭据字段，可随产物目录归档；错误类型、下载 URL、referer 仍可用于定位，本机 `_failed.json` 从约 12 KB 降到 2 KB。
 - **代价与已知上限**：排查看不到请求头细节，鉴权类问题只能靠复现；脱敏基于头名与已知凭据键，若将来引入新的自定义鉴权头，需要同步补进 `redact.js` 的列表。
 
 ## Verification
 
 - `redact` 样例：含 ANSI 的 `- cookie: session=…` 行被替换为 `- cookie: [已隐藏]`，无 ANSI 残留，`referer` 行保留。
 - 真实 `_failed.json`：`session=`、`_csrf_token=`、`passport_app_access_token=` 均不再出现，文件体积 12543 → 2130 字节。
-- `git check-ignore` 命中 `out/wiki/*/_failed.json`。
+- 初次验证的 `git check-ignore` 命中失败清单专用规则；当前由覆盖整个 `out/wiki/` 的规则承接。

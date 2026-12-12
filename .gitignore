@@ -1,6 +1,8 @@
 node_modules/
 cookie.txt
+.feishu-login-profile/
 *.log
 chk_*.png
 *.bak
 out/wiki/
+.screenshot

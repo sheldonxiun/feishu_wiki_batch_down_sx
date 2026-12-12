@@ -1,136 +1,99 @@
-# feishu-wiki-dl
+# 本地工具
 
-按飞书 Wiki 的目录结构批量下载整个知识库，导出 **pdf / markdown / html**，并可合并成一份总文档。
+提供网页控制台和 CLI，按飞书 Wiki 目录导出 Markdown、HTML、PDF。Chrome 扩展的安装见[扩展说明](../chrome-extension/README.md)。
 
-- pdf：飞书原生「下载为」，排版与在线文档一致
-- markdown：飞书原生导出，图片下载到本地 `assets/`，正文用相对路径引用
-- 分目录：每个 wiki 下 `html/`、`md/`、`pdf/` 各存一种格式，`md/` 还放 `assets/` 与 `_tree.json`
-- html：分篇文档由 markdown 渲染并内联图片，可单文件离线打开；合并版 `html/index.html` 引用 `md/assets`
-- 文档被禁止导出时（`can_download=false`），自动改用页面渲染内容提取
+## 安装与启动
 
-## 环境要求
+需要 Node.js 20+、npm 和本机 Google Chrome；建议使用仍受支持的 Node.js LTS。当前依赖要求 Node.js 20 或更高版本。
 
-- Node.js 18+
-- 本机已安装 Chrome（脚本用 `channel: 'chrome'` 启动）
-
-## 安装
+先下载并解压仓库，或通过 Git 克隆，然后在仓库根目录执行：
 
 ```bash
-cd tool
-npm install
-```
-
-## 文件结构
-
-```
-tool/
-  feishu-wiki-dl.js   # 导出主脚本：目录树、文档导出、图片本地化
-  build-bundle.js     # 合并 markdown / html / pdf（带书签）
-  extract-dom.js      # 禁止导出时的页面内容提取
-  md-images.js        # markdown 图片链接解析
-  redact.js           # 失败信息脱敏（cookie / authorization）
-  ui-server.js        # 本地可视化服务（127.0.0.1）
-  ui/index.html       # 界面单页，无外部依赖
-  start-ui.bat        # Windows 双击启动
-  package.json        # 依赖与 npm 脚本
-  README.md           # 本文档
-```
-
-## 获取 cookie
-
-1. Chrome 登录飞书，打开目标文档页，按 F12
-2. Network 面板任选一个请求，复制请求头里完整的 `Cookie` 行
-3. 存成 `cookie.txt`（单行：`name=value; name2=value2; ...`）
-
-> cookie 含 `session`、`_csrf_token`，等同账号密码，用完请删除。
-
-## 可视化界面
-
-```bash
+npm run setup
 npm run ui
 ```
 
-或双击 `start-ui.bat`。默认打开 http://127.0.0.1:7788 ，`--port 7789` 换端口，`--no-open` 不自动开浏览器。
-
-界面覆盖常用参数：Wiki 链接、cookie（粘贴保存，只显示条目数）、输出目录、导出格式（默认只勾选 Markdown）、并发数（1–3，默认 2）；「强制重导」「仅补图片」已从界面移除，只在命令行提供（`--force`、`--post`）；「读取目录树」后可逐项勾选文档（目录节点带级联，全选 / 清空，读取后默认不勾选），只导出选中的篇目，不读取则导出全部。运行时可看进度条与实时日志，支持停止、导出日志、生成合并文档、预览 `html/index.html`、查看产物统计和打开产物目录。
-
-每次导出自动新建 `out/wiki/wiki-<流水号>-<名称>/`，各 wiki 的文件不共用；合并文档时从下拉框选择目录即可。运行时生成日期时间流水号，显示在日志卡片并用于目录与日志文件名。
-
-![界面总览](../screenshot/ui-overview.png)
-
-任务通过子进程调用下面的命令行脚本，两种方式产物完全一致。
-
-## 命令行（可选）
-
-适合脚本化或定时任务。
+默认仅监听 `http://127.0.0.1:7788`，自动打开浏览器；完成依赖安装后，Windows 也可双击 `tool/start-ui.bat`。更换端口或禁止自动打开：
 
 ```bash
-# 自动建 out/wiki/wiki-<流水号>-<名称>/
-node feishu-wiki-dl.js --url 'https://xxx.feishu.cn/wiki/xxxxxxxx' --cookie cookie.txt --out out/wiki
-node build-bundle.js --out 'out/wiki/wiki-20261212-041530-示例'   # 默认读取 <out>/md
+npm run ui -- --port 7789 --no-open
 ```
 
-| 参数 | 说明 | 默认 |
-|---|---|---|
-| `--url` | 空间内任意一篇文档的链接 | 必填（`--post` 时可不填） |
-| `--cookie` | cookie 文件路径 | `cookie.txt` |
-| `--out` | 导出根目录，自动建 wiki 子目录；`--post` 时填已有 wiki 目录 | `out/wiki` |
-| `--formats` | 格式：`pdf,md,html` | `md` |
-| `--concurrency` | 同时处理的文档数（1–3） | `2` |
-| `--force` | 已存在的文件也重新导出 | 否 |
-| `--post` | 在已有 wiki 目录内补图片、重建 html | 否 |
-| `--serial` | 运行流水号（目录、备份与日志命名），默认取当前日期时间 | 自动生成 |
-| `--list` | 只输出目录清单 JSON（供界面勾选），不创建目录、不导出 | 否 |
-| `--only` | 只导出勾选的文档，逗号分隔 wiki_token；选中项重新连续编号 | 全部 |
+桌面双栏展示，窄屏自动调整为单栏。也可在 `tool/` 内运行 `npm ci`、`npm run ui`；开发检查见[开发说明](../docs/development.md)。程序使用已安装的 Chrome，无需额外下载 Playwright 浏览器。
 
-合并脚本参数：`--out` 填 wiki 目录，`--src` 默认取 `<out>/md`（需含 `_tree.json`）；合并产物分别写入 `md/`、`html/`、`pdf/`。
+## 登录与网页操作
 
-## 输出结构
+1. 启动本地网页，填写目标 Wiki 链接。
+2. 点击“登录飞书”，在弹出的独立 Chrome 窗口完成账号、扫码或企业验证。
+3. 服务会读取该登录窗口的会话 Cookie，并调用云文档身份接口确认登录成功；验证通过后自动保存到仓库根目录的 `cookie.txt`，页面不会显示 Cookie 内容。
+4. 登录成功后读取目录并勾选文档，设置输出根目录、格式及并发数，开始导出。
 
-文件按 wiki 树先序加全局编号（`01-`、`02-`…）后平铺在各自格式目录，层级由编号体现；节点标题自带的编号原样保留（如 `04-01-前端Web开发…`）：
+未读取目录时默认导出全部；读取后默认不勾选，至少选一篇才能开始。并发默认 2，上限 3；分篇结束后自动合并 Markdown、HTML、PDF。网页端不显示独立的合并文档功能；合并所需的分篇 Markdown 自动保存，停止或进程异常时不继续合并。
 
-```
-out/wiki/
-  wiki-20261212-033600-JavaWeb + AI(2024)/   # 每个 wiki 一个独立目录
-    html/                # html，编号后平铺，图片内嵌
-      index.html         # 合并版（左侧目录）
-      01-概述.html
-      02-讲义.html
-      03-Web开发介绍.html
-      04-01-前端Web开发(HTML+CSS).html
-      ...
-    md/                  # markdown，编号后平铺
-      全部文档.md        # 合并版
-      01-概述.md
-      02-讲义.md
-      03-Web开发介绍.md
-      ...
-      assets/03-Web开发介绍/image-01.png   # 图片按文档分目录
-      assets/03-Web开发介绍/files/mp3.zip  # 文档内附件
-      _failed.json       # 失败清单（cookie/authorization 已脱敏，被 .gitignore 忽略）
-      _tree.json         # 目录清单，合并脚本依赖它
-    pdf/                 # pdf，编号后平铺
-      全部文档.pdf       # 合并版（含书签目录）
-      01-概述.pdf
-      02-讲义.pdf
-      ...
+“下载统计”显示本次任务的文档、格式、资源及失败数量，初始为 0；可点击“打开目录”查看文件。页面不提供历史目录选择或 HTML 预览。
+
+登录窗口使用仓库根目录下独立的 `.feishu-login-profile/` 配置，Cookie 仅保存在本机。窗口关闭后可重新发起登录；等待超过十分钟会自动结束。本地服务会限频重验已保存会话，明确失效后提示重新登录，网络故障不直接判为退出。
+
+## CLI
+
+先通过本地网页完成登录，再从仓库根目录执行以下命令。将示例域名、Wiki token 和输出目录替换为实际值；示例链接不指向真实知识库。
+
+```bash
+# 导出全部，默认 Markdown
+node tool/feishu-wiki-dl.js --url "https://example.feishu.cn/wiki/WIKITOKEN" --cookie cookie.txt --out out/wiki
+
+# 只读目录，输出 JSON，不导出
+node tool/feishu-wiki-dl.js --url "https://example.feishu.cn/wiki/WIKITOKEN" --cookie cookie.txt --list
+
+# 导出指定篇目并重新连续编号
+node tool/feishu-wiki-dl.js --url "https://example.feishu.cn/wiki/WIKITOKEN" --only token1,token2 --formats md,html,pdf
+
+# 修复已有产物的图片、附件与 HTML
+node tool/feishu-wiki-dl.js --url "https://example.feishu.cn/wiki/WIKITOKEN" --cookie cookie.txt --out "out/wiki/已有Wiki目录" --post
+
+# 合并已有本地产物
+node tool/build-bundle.js --out "out/wiki/已有Wiki目录"
 ```
 
-## 常见问题
+`--only` 的 token 可从 `--list` 输出的 `entries[].wiki` 获取，选择顺序按目录树决定。CLI 的相对路径以当前工作目录为准；网页服务的相对路径始终以仓库根目录为准。含空格的参数用引号包裹。
 
-- **「无导出权限」**：该文档在飞书侧关闭了下载，脚本改用页面提取，排版会有差异。
-- **「cookie 中缺少 _csrf_token」**：cookie 复制不完整。
-- **大量 403**：cookie 过期。
-- **目录缺文档**：飞书目录树是懒加载的，脚本会逐个节点展开，若仍缺失可重新运行。
-- **部分文档失败**：导出文件与图片下载各最多尝试 3 次（失败后分别等待 2/4 秒与 1/2 秒），单篇文档失败后还会整篇重试一次；仍失败才写入 `_failed.json`（cookie、authorization 已脱敏，且被 `.gitignore` 忽略），可进一步降低并发后重跑。
+CLI 的 `--formats` 可单独选择 `html` 或 `pdf`；目录清单仍保存在 `md/_tree.json`。需要后续合并时请同时选择 `md`，网页会自动补上 Markdown。`--post` 必须提供有效 Wiki 链接和 Cookie，并会重新读取远程目录；它不是离线修复命令。
 
-## 实现要点
+| 参数 | 用途 | 默认 |
+| --- | --- | --- |
+| `--url` | Wiki 内任意文档链接，含 `--post` | 必填 |
+| `--cookie` | Cookie 文件 | `cookie.txt` |
+| `--out` | 输出根目录；`--post` 指定已有 Wiki 目录 | `out/wiki` |
+| `--formats` | 逗号分隔 `md,html,pdf`，可单选 | `md` |
+| `--concurrency` | 并发文档数，范围 1–3 | `2` |
+| `--only` | 逗号分隔的 Wiki token | 全部 |
+| `--list` | 只输出目录 JSON | 关闭 |
+| `--force` | 重新处理已存在文件 | 关闭 |
+| `--post` | 修复已有 Markdown 的资源与 HTML | 关闭 |
+| `--serial` | 输出目录与日志的流水号 | 当前时间 |
 
-- cookie 写入浏览器上下文必须 `httpOnly: false`，否则读不到 `_csrf_token`，导出接口 403。
-- 目录树：`/space/api/wiki/v2/tree/get_info/` 只返回局部窗口，需要对每个有子节点的节点递归调用并合并。
-- 导出链路：`POST /space/api/export/create/` → 轮询 `/space/api/export/result/<ticket>?token=<obj>&type=<ext>` → 从 drive stream 下载。
-- 附件：飞书 md 导出把 file 块降级为 `\[文件名\]`，导出时读文档页 SSR 数据里的 `file.token`，下载到 `md/assets/<编号-标题>/files/`，md 与 html 都改写为相对链接。
-- 合并 PDF 通过 CDP `Page.printToPDF` 的 `generateDocumentOutline` 生成书签。
-- 每次导出新建 `wiki-<流水号>-<名称>` 目录（重名追加 `-2`），互不覆盖；目录内清单变化时才把旧 `_tree.json` 备份成 `_tree.json.<流水号>.bak`。
-- `out/wiki/` 默认不纳入版本控制（仓库 `.gitignore` 已忽略），产物与 `_failed.json` 都不会入库。
-- 无导出权限的文档走页面提取兜底，附件与图片仍按上文规则本地化。
+## 产物
+
+公共结构见[项目说明](../README.md#导出结果)。本地版还生成：
+
+- `md/_tree.json`：目录清单，合并脚本依赖它。
+- `_failed.json`：有失败时写入本次 Wiki 根目录的失败清单，已脱敏。
+
+合并文件为 `md/全部文档.md`、`html/index.html`、`pdf/全部文档.pdf`。合并命令的 `--out` 指向具体 Wiki 目录，默认值为 `out`；`--src` 默认读取该目录下的 `md/`，也可显式指定其他 Markdown 源目录，但仍需 `_tree.json`。扩展产物缺少该清单，不能直接交给本地合并脚本。
+
+网页每次导出会自动合并；CLI 导出后需自行执行合并命令。合并不需要 Cookie，但生成 PDF 仍需要本机 Chrome。
+
+## 限制与排查
+
+- 目录读取直接请求接口；完整导出使用本机 Chrome。禁止导出时尝试页面提取。
+- 登录失效：点击“登录飞书”重新完成认证；若登录窗口打不开，确认本机 Chrome 可启动且没有被其他进程锁定登录配置。
+- 部分失败：查看本次目录的 `_failed.json`，必要时降低并发后重试。
+- 合并标题目前在 `tool/build-bundle.js` 中固定为 `JavaWeb + AI(2024)`；其他知识库需修改 Markdown 标题、HTML title 与主标题。
+- 超过 99 篇时应按数值编号排序，不依赖文件名字典序。
+- 重复导出会新建目录，不会自动清理历史产物。
+
+## 凭据与反馈
+
+`cookie.txt` 与 `.feishu-login-profile/` 含登录信息，不要提交或分享。默认的 `out/wiki/`、日志及本机凭据已由仓库 `.gitignore` 排除；自定义 Cookie 文件或输出目录须自行检查。
+
+反馈问题时提供 Node.js、Chrome 和系统版本、所用入口、脱敏错误与复现步骤；不要上传 Cookie、完整浏览器配置或未经检查的私有文档。
