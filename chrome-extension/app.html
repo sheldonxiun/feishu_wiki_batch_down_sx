@@ -9,9 +9,12 @@
 </head>
 <body>
 <header class="top">
+  <div class="brand"><img src="icons/icon.svg" alt="" width="30" height="30"><div><h1>Wiki 文档导出</h1><p>将知识库保存到本机</p></div></div>
+  <div class="session-row">
   <span class="session-label">登录状态</span>
   <button id="openLogin" class="btn small ghost" type="button">登录飞书</button>
   <div class="login" id="loginTag">未检测</div>
+  </div>
 </header>
 
 <main class="wrap">
@@ -32,7 +35,7 @@
           <span id="treeStat">[未读取目录]</span>
         </div>
       </div>
-      <div id="treeBox" class="tree empty">打开 Wiki 页面或粘贴链接，自动读取目录</div>
+      <div id="treeBox" class="tree empty">打开 Wiki 页面或粘贴链接，即可查看并选择文档。</div>
     </div>
 
     <div class="grid2">
@@ -82,7 +85,7 @@
 
   <section class="card">
     <div class="cardhead"><h2>运行日志</h2><button id="clear" class="btn small ghost">清空日志</button></div>
-    <pre class="log" id="log"></pre>
+    <pre class="log" id="log" aria-label="运行日志"></pre>
   </section>
 </main>
 

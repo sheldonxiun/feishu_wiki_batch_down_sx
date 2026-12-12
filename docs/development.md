@@ -47,6 +47,7 @@ CLI 可使用 `npm run download -- <参数>`，合并使用 `npm run bundle -- -
 
 - 本地服务入口为 `tool/ui-server.js`，网页为 `tool/ui/index.html`；CLI 和合并入口分别为 `tool/feishu-wiki-dl.js`、`tool/build-bundle.js`。
 - 扩展入口为 `chrome-extension/background.js` 和 `app.js`；修改后在扩展管理页重新加载，再重开侧边栏。
+- 两端界面统一使用墨灰底色与橙色操作强调；本地网页采用设置与日志双栏，扩展保留右对齐字段及紧凑目录。正式预览图仅使用示例数据。
 - 修改界面时检查窄屏、登录与任务状态、键盘焦点及长标题换行。回归测试使用模拟数据，不能替代真实登录和少量导出验收。
 - `npm run check` 检查五个入口文件的语法与 Git 差异空白，不包含 Markdown 链接、所有模块语法或真实浏览器验收；文档修改需另行核对相对链接与截图。
 - 变更输出结构、编号、附件路径或 CLI 日志格式时，按[协作约定](../AGENTS.md)同步相关实现与文档；当前产物契约见[项目首页](../README.md#导出结果)。
