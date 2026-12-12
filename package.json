@@ -1,5 +1,6 @@
 {
   "name": "feishu-wiki-batch-export",
+  "version": "1.2.0",
   "private": true,
   "description": "飞书 Wiki 批量导出：Chrome 扩展、本地网页与 CLI",
   "scripts": {
