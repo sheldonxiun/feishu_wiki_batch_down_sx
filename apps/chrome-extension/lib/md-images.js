@@ -1,4 +1,16 @@
 // markdown 图片链接解析：正确处理路径中的括号与空格（与 apps/local-tool/lib/md-images.js 一致）
+// 仅在文件名首次写成链接时编码，保留目录分隔符和可读的中文。
+export function assetUrl(rawPath) {
+  return rawPath.replace(/[\s#%&()\[\]?]/g, c =>
+    c === '(' ? '%28' : c === ')' ? '%29' : encodeURIComponent(c));
+}
+
+// 同时处理普通链接和尖括号包裹的旧路径，保留其他来源的图片。
+export function rebaseAssets(text, prefix) {
+  const target = assetUrl(prefix) + '/';
+  return text.replace(/\]\((<?)assets\//g, (_, open) => '](' + open + target);
+}
+
 export function wrapDest(p) {
   return /[\s()<>]/.test(p) ? '<' + p.replace(/[<>]/g, '') + '>' : p;
 }

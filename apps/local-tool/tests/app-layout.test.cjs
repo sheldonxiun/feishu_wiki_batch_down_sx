@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
+const { pathToFileURL } = require('node:url');
 const { spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const { EventEmitter } = require('node:events');
@@ -178,14 +179,15 @@ test('服务从迁移后目录启动导出和自动合并，并固定子进程�
 test('迁移后合并保留 Markdown、HTML 附件相对链接和 PDF 输出契约', async () => {
   const { directory } = fixture();
   try {
-    const output = path.join(directory, '已有 Wiki');
+    const output = path.join(directory, '已有 Wiki #1 %20');
     const base = '01-测试文档';
     const assets = path.join(output, 'md/assets', base);
     fs.mkdirSync(path.join(assets, 'files'), { recursive: true });
     fs.writeFileSync(path.join(output, 'md/_tree.json'), JSON.stringify([{ base, title: '测试文档', depth: 0 }]));
-    fs.writeFileSync(path.join(output, 'md', base + '.md'), '# 测试文档\n\n![图片](assets/' + base + '/image.png)\n\n[附件](assets/' + base + '/files/file.txt)');
+    fs.writeFileSync(path.join(output, 'md', base + '.md'), '# 测试文档\n\n![图片](assets/' + base + '/image.png)\n\n[附件](assets/' + base + '/files/file.txt)\n\n![失效](https://example.test/img.png)');
     fs.writeFileSync(path.join(assets, 'image.png'), 'image');
     fs.writeFileSync(path.join(assets, 'files/file.txt'), 'attachment');
+    let expectedHtml = path.join(output, 'html/index.html');
     const pdf = Buffer.from('%PDF-1.4\nMOCK');
     let closed = false;
     const chromium = { launch: async options => {
@@ -193,7 +195,7 @@ test('迁移后合并保留 Markdown、HTML 附件相对链接和 PDF 输出契�
       return {
         newContext: async () => ({
           newPage: async () => ({
-            goto: async url => assert.equal(url, 'file:///' + path.join(output, 'html/index.html').split(path.sep).join('/')),
+            goto: async url => assert.equal(url, pathToFileURL(expectedHtml).href),
             waitForTimeout: async () => {}
           }),
           newCDPSession: async () => ({ send: async (method, options) => {
@@ -215,13 +217,57 @@ test('迁移后合并保留 Markdown、HTML 附件相对链接和 PDF 输出契�
     await new vm.Script(fs.readFileSync(entry, 'utf8'), { filename: entry }).runInContext(context);
     const markdown = fs.readFileSync(path.join(output, 'md/全部文档.md'), 'utf8');
     const html = fs.readFileSync(path.join(output, 'html/index.html'), 'utf8');
+    assert(markdown.startsWith('# 飞书 Wiki\n'));
+    assert(html.includes('<title>飞书 Wiki</title>'));
+    assert(html.includes('<h1>飞书 Wiki</h1>'));
+    assert(markdown.includes('https://example.test/img.png'));
+    assert(html.includes('src="https://example.test/img.png"'));
     assert(markdown.includes('](assets/' + base + '/image.png)'));
     assert(markdown.includes('](assets/' + base + '/files/file.txt)'));
     assert(html.includes('src="' + encodeURI('../md/assets/' + base + '/image.png') + '"'));
     assert(html.includes('href="' + encodeURI('../md/assets/' + base + '/files/file.txt') + '"'));
     assert.deepEqual(fs.readFileSync(path.join(output, 'pdf/全部文档.pdf')), pdf);
     assert.equal(closed, true);
+    const other = path.join(directory, '其他 位置');
+    const argv = ['node', entry, '--src', path.join(output, 'md'), '--out', other];
+    const next = vm.createContext({ ...context, process: { ...context.process, argv } });
+    const otherHtml = path.join(other, 'html/index.html');
+    expectedHtml = otherHtml;
+    await new vm.Script(fs.readFileSync(entry, 'utf8'), { filename: entry }).runInContext(next);
+    const otherMd = path.join(other, 'md/全部文档.md');
+    for (const file of [otherMd, otherHtml]) {
+      const body = fs.readFileSync(file, 'utf8');
+      const urls = [...body.matchAll(/(?:src="|href="|\]\()([^")]+)[")]/g)]
+        .map(m => new URL(m[1], pathToFileURL(file)).href);
+      for (const asset of ['image.png', 'files/file.txt']) {
+        const target = pathToFileURL(path.join(assets, asset)).href;
+        assert(urls.includes(target), target);
+      }
+    }
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('合并前检查空清单、缺篇与空白正文，避免覆盖上一版', t => {
+  const { directory } = fixture();
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const md = path.join(directory, 'md');
+  fs.mkdirSync(md);
+  const previous = path.join(md, '全部文档.md');
+  fs.writeFileSync(previous, '旧合并');
+  const entry = path.join(root, 'apps/local-tool/build-bundle.js');
+  const script = new vm.Script(fs.readFileSync(entry, 'utf8'), { filename: entry });
+  for (const issue of ['空清单', '缺篇', '空白正文']) {
+    const entries = issue === '空清单' ? [] : [{ base: '01-甲', title: '甲', depth: 0 }];
+    fs.writeFileSync(path.join(md, '_tree.json'), JSON.stringify(entries));
+    if (issue === '空白正文') fs.writeFileSync(path.join(md, '01-甲.md'), '   ');
+    const localRequire = createRequire(entry);
+    const context = { require: name => name === 'playwright' ? {} : localRequire(name),
+      process: { argv: ['node', entry, '--out', directory], exit: code => { throw new Error('exit ' + code); } },
+      console: { error() {} } };
+    assert.throws(() => script.runInNewContext(context), /exit 1/, issue);
+    assert.equal(fs.readFileSync(previous, 'utf8'), '旧合并');
+    assert(!fs.existsSync(path.join(directory, 'html/index.html')));
   }
 });

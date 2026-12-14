@@ -39,7 +39,7 @@ async function execute(directory, args = [], options = {}) {
     },
     get: async url => {
       requests.push(url);
-      if (url.includes('/tree/get_info/')) return json({ code: 0, data: tree() });
+      if (url.includes('/tree/get_info/')) return json({ code: 0, data: options.tree || tree() });
       if (url.includes('/export/result/')) return json({ data: { result: { file_token: new URL(url).searchParams.get('type') } } });
       if (url.includes('/stream/download/all/md/')) {
         if (options.failure) throw new Error('request failed\ncookie: session=SECRET; _csrf_token=CSRF\nauthorization: bearer TOKEN');
@@ -159,4 +159,22 @@ scenario('CLI 失败重试后写清单，清单及日志不泄漏 Cookie 和 Aut
   assert(!text.includes('CSRF'));
   assert(!text.includes('TOKEN'));
   assert.match(text, /已隐藏/);
+});
+
+scenario('CLI 标题含空格、括号、# 和字面 %20，图片嵌入且附件能打开', async directory => {
+  const data = tree();
+  data.tree.nodes.root.title = '课程 (A)#1%20';
+  const base = '01-' + data.tree.nodes.root.title;
+  const run = await execute(directory, ['--only', 'root', '--formats', 'md,html'], {
+    tree: data, markdown: '![图片](https://image.example/test.png)\n\n\\[说明.pdf\\]'
+  });
+  const md = fs.readFileSync(path.join(run.output, 'md', base + '.md'), 'utf8');
+  const html = fs.readFileSync(path.join(run.output, 'html', base + '.html'), 'utf8');
+  assert(html.includes('data:image/png;base64,UE5HREFUQQ=='));
+  for (const [kind, content] of [['md', require('markdown-it')().render(md)], ['html', html]]) {
+    const href = content.match(/<a href="([^"]+)">说明.pdf/);
+    assert(href, content);
+    const url = new URL(href[1], 'file:///wiki/' + kind + '/index');
+    assert.equal(decodeURIComponent(url.pathname), '/wiki/md/assets/' + base + '/files/说明.pdf');
+  }
 });

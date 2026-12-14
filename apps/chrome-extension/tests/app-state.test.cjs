@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert/strict');
+const test = require('node:test');
 
 const source = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8')
   .replace(/^import .*;\r?\n/gm, '')
@@ -58,7 +59,7 @@ function harness() {
   };
 }
 
-(async () => {
+test('登录状态、旧目录与延后刷新互不干扰', async () => {
   let h = harness();
   h.el('url').value = wiki('a');
   h.sandbox.detectSession = async target => ({ ...target, loggedIn: false, authStatus: 'unauthenticated' });
@@ -181,5 +182,76 @@ function harness() {
   assert.equal(h.el('loginTag').textContent, '未登录/已失效');
   assert.equal(h.api.getQueued(), '', '退出应取消已排队的登录目录刷新');
   assert.equal(h.opened.length, 0, '导出期间退出也不应自动弹窗');
-  console.log('PASS app state: manual-only login, no Wiki, stale trees/errors, cleared input, current-tab race, cookie login/logout, deferred refresh');
-})().catch(error => { console.error(error); process.exitCode = 1; });
+});
+
+function taskHarness() {
+  const h = harness();
+  h.el('url').value = wiki('a');
+  h.el('concurrency').value = '1';
+  h.sandbox.document.querySelectorAll = () => [{ value: 'md' }];
+  Object.assign(h.sandbox, {
+    loadTree: async () => ({ entries: ['甲', '乙', '丙'].map(title => tree(title).entries[0]) }),
+    renumber: entries => entries.map(e => ({ ...e, base: e.node.title })),
+    safeName: value => value, mapImageLinks: text => text,
+    exportOne: async () => ({ text: async () => '正文' }),
+    buildBundle: entries => ({ md: entries.map(e => e.base).join(','), html: '合并' })
+  });
+  h.api.state.writer = { write: async () => {} };
+  return { ...h, start: h.el('start').handlers.click, stop: h.el('stop').handlers.click };
+}
+
+test('单篇写入 AbortError 计失败，继续队列且只合并成功文档', async () => {
+  const h = taskHarness();
+  let merged;
+  h.api.state.writer.write = async (file, text) => {
+    if (file.endsWith('/甲.md')) throw Object.assign(new Error('写入中断'), { name: 'AbortError' });
+    if (file.endsWith('/全部文档.md')) merged = text;
+  };
+  await h.start();
+  assert.equal(h.el('stat').textContent, '已结束（有失败）');
+  assert.equal(h.api.state.fails, 1);
+  assert.equal(h.api.state.done, 2);
+  assert.equal(merged, '乙,丙');
+  assert.equal(h.el('bar').style.width, '100%');
+});
+
+test('并发停止后不再启动兜底和排队文档，等待在途结束后可重试', async () => {
+  const h = taskHarness(), pending = deferred(), both = deferred();
+  h.el('concurrency').value = '2';
+  const original = h.sandbox.exportOne;
+  let calls = 0, fallback = 0;
+  h.sandbox.exportOne = () => { if (++calls === 2) both.resolve(); return pending.promise; };
+  h.sandbox.extractDocContent = async () => { fallback++; return { md: '正文' }; };
+  const running = h.start();
+  await both.promise;
+  h.stop();
+  assert.equal(h.el('stop').disabled, true);
+  assert.equal(h.el('start').disabled, true);
+  await h.start();
+  pending.reject(Object.assign(new Error('不可用'), { unavailable: true }));
+  await running;
+  assert.equal(fallback, 0);
+  assert.equal(calls, 2);
+  assert.equal(h.el('stat').textContent, '已停止');
+  assert.equal(h.api.state.fails, 0);
+  assert.equal(h.api.state.files, 0);
+  h.sandbox.exportOne = original;
+  await h.start();
+  assert.equal(h.api.state.done, 3);
+  assert.equal(h.el('stat').textContent, '已完成');
+});
+
+test('写入中停止，已写文件数与界面一致，不再合并', async () => {
+  const h = taskHarness(), writing = deferred(), finish = deferred();
+  const files = [];
+  h.api.state.writer.write = async file => { files.push(file); writing.resolve(); await finish.promise; };
+  const running = h.start();
+  await writing.promise;
+  h.stop();
+  finish.resolve();
+  await running;
+  assert.equal(files.length, 1);
+  assert.equal(Number(h.el('sFiles').textContent), 1);
+  assert.equal(h.el('stat').textContent, '已停止');
+  assert.equal(h.el('start').disabled, false);
+});

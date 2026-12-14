@@ -1,5 +1,5 @@
 import { parseWikiUrl, defaultSessionTarget, detectSession, markSessionInvalid, isSessionExpired, loadTree, exportOne, fetchBinary } from './lib/feishu.js';
-import { mapImageLinks } from './lib/md-images.js';
+import { mapImageLinks, assetUrl } from './lib/md-images.js';
 import { buildBundle, renderPage, blobToDataURL } from './lib/assemble.js';
 import { pickDirectory, supportsDirectoryPicker } from './lib/writer.js';
 import { safeName, renumber } from './lib/naming.js';
@@ -247,6 +247,7 @@ async function installRefererRule(session) {
 
 async function ensureTree(session, url, selectAll, force, isCurrent = () => true) {
   await installRefererRule(session);
+  if (!isCurrent()) return;
   if (!force && state.entries && state.treeForUrl === url) return state.entries;
   log('读取目录树…');
   const { entries, space } = await loadTree(session, m => { if (m.indexOf('展开「') === 0) log(m); });
@@ -428,9 +429,11 @@ $('start').addEventListener('click', async () => {
 
   try {
     const session = await detectSession(parsed, { force: true });
+    checkStopped();
     requireSession(session);
 
-    const entriesAll = await ensureTree(session, $('url').value.trim(), true);
+    const entriesAll = await ensureTree(session, $('url').value.trim(), true, false, () => !state.stop);
+    checkStopped();
     let chosen = entriesAll.filter(e => state.picked.has(e.node.wiki_token));
     if (!chosen.length && state.picked.size === 0) {
       chosen = entriesAll.slice();
@@ -466,7 +469,7 @@ $('start').addEventListener('click', async () => {
           log('✓ ' + e.node.title);
         } catch (err) {
           handleSessionError(err);
-          if (state.stop || (err && err.name === 'AbortError')) break;
+          if (state.stop) break;
           state.fails++;
           state.failed.push(e.node.title + '：' + (err && err.message ? err.message : err));
           log('✗ ' + e.node.title + '：' + (err && err.message ? err.message : err));
@@ -514,7 +517,7 @@ $('start').addEventListener('click', async () => {
         updateStats();
         log('合并完成：md/全部文档.md、html/index.html' + (formats.includes('pdf') ? '、pdf/全部文档.pdf' : ''));
       } catch (err) {
-        if (state.stop || (err && err.name === 'AbortError')) throw err;
+        if (state.stop) throw err;
         state.fails++;
         state.failed.push('合并文档：' + (err && err.message ? err.message : err));
         log('✗ 合并文档：' + (err && err.message ? err.message : err));
@@ -536,6 +539,7 @@ $('start').addEventListener('click', async () => {
     $('stat').textContent = state.stop ? '已停止' : '失败';
     log((state.stop ? '已停止：' : '失败：') + (e && e.message ? e.message : e));
   } finally {
+    updateStats();
     state.running = false;
     setBusy(false);
     $('current').textContent = '—';
@@ -548,8 +552,9 @@ $('start').addEventListener('click', async () => {
 });
 
 $('stop').addEventListener('click', () => {
-  if (!state.running) return;
+  if (!state.running || state.stop) return;
   state.stop = true;
+  $('stop').disabled = true;
   log('正在停止导出…');
   $('stat').textContent = '停止中';
 });
@@ -580,6 +585,7 @@ async function extractFromApi(session, e, dir, dataMap) {
       ];
       let blob = null;
       for (const url of urls) {
+        checkStopped();
         try { blob = await fetchBinary(url, session.referer); break; } catch (e) { handleSessionError(e); /* 换下一个地址 */ }
       }
       if (!blob) throw new Error('图片下载失败');
@@ -588,7 +594,7 @@ async function extractFromApi(session, e, dir, dataMap) {
       await state.writer.write(dir + '/md/assets/' + e.base + '/' + name, blob);
       state.images++;
       dataMap.set(e.base + '/' + name, await blobToDataURL(blob));
-      md = md.split(img.placeholder).join('assets/' + e.base + '/' + name);
+      md = md.split(img.placeholder).join(assetUrl('assets/' + e.base + '/' + name));
     } catch (err) {
       checkStopped();
       handleSessionError(err);
@@ -612,7 +618,7 @@ async function extractFromApi(session, e, dir, dataMap) {
       checkStopped();
       await state.writer.write(dir + '/md/assets/' + e.base + '/files/' + name, blob);
       state.files++;
-      md = md.split(f.placeholder).join('assets/' + e.base + '/files/' + name);
+      md = md.split(f.placeholder).join(assetUrl('assets/' + e.base + '/files/' + name));
     } catch (err) {
       checkStopped();
       handleSessionError(err);
@@ -654,12 +660,14 @@ async function handleEntry(session, e, dir, formats) {
       mdText = await blob.text();
     } catch (err) {
       if (!isExportUnavailable(err)) throw err;
+      checkStopped();
       // 文档禁止导出或导出接口返回空响应：改用块接口取正文，不打开页面
       log('⚠ ' + e.node.title + (err.denied ? ' 无导出权限' : ' 导出接口不可用') + '，改用内容接口提取');
       mdText = await extractFromApi(session, e, dir, extraDataMap);
     }
     checkStopped();
     const res = await localize(session, mdText, e.base, dir, formats.includes('html') || formats.includes('pdf'));
+    checkStopped();
     text = res.text;
     const att = await localizeAttachments(session, text, e, dir);
     text = att.text;
@@ -742,7 +750,7 @@ async function localizeAttachments(session, mdText, e, dir) {
         '/?mount_node_token=' + encodeURIComponent(e.node.obj_token) + '&mount_point=docx_file', session.referer);
       checkStopped();
       await state.writer.write(dir + '/md/assets/' + e.base + '/files/' + name, blob);
-      links.set(b.name, 'assets/' + e.base + '/files/' + name);
+      links.set(b.name, assetUrl('assets/' + e.base + '/files/' + name));
       state.files++;
       log('附件 ' + b.name + ' ' + (b.size / 1048576).toFixed(1) + 'MB');
     } catch (err) {
@@ -771,7 +779,7 @@ async function localize(session, mdText, base, dir, needData) {
       checkStopped();
       await state.writer.write(dir + '/md/assets/' + base + '/' + name, blob);
       state.images++;
-      map.set(url, 'assets/' + base + '/' + name);
+      map.set(url, assetUrl('assets/' + base + '/' + name));
       if (needData) dataMap.set(base + '/' + name, await blobToDataURL(blob));
     } catch (err) {
       checkStopped();

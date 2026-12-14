@@ -20,7 +20,7 @@ async function harness(formats = ['md']) {
   const naming = await load('naming.js'), images = await load('md-images.js'), attachments = await load('attachments.js');
   const assembleSource = fs.readFileSync(path.join(__dirname, '../lib/assemble.js'), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/export /g, '');
   const markdownit = require('../../local-tool/node_modules/markdown-it');
-  const assembly = { mapImageLinks: images.mapImageLinks, window: { markdownit } };
+  const assembly = { ...images, window: { markdownit } };
   vm.createContext(assembly);
   vm.runInContext(assembleSource + '\nglobalThis.api = {buildBundle,renderPage};', assembly);
   const writer = { name: '测试目录', async write(file, data) { written.push({ file, data }); } };
@@ -258,4 +258,32 @@ test('合并HTML保留图片和附件相对路径，分篇HTML内嵌图片并转
   assert(bundle.md.includes('assets/01-甲/image-01.png'));
   assert(bundle.html.includes(encodeURI('../md/assets/01-甲/image-01.png')));
   assert(bundle.html.includes(encodeURI('../md/assets/01-甲/files/a.txt')));
+});
+
+test('扩展分篇和合并能打开含空格、括号、# 与百分号的附件', async () => {
+  const h = await harness(); h.api.state.writer = h.writer;
+  const base = '01-课程 (A)#1', file = '资料 (1) 50%20.txt';
+  const entry = { ...item('课程 (A)#1'), base };
+  h.sandbox.fetch = async () => ({ ok: true, text: async () => '"file":{"token":"file","name":"' + file + '","mimeType":"text/plain"}' });
+  const { text } = await h.api.localizeAttachments(session, '\\[' + file + '\\]', entry, 'wiki');
+  const bundle = h.sandbox.buildBundle([entry], new Map([[base, { text }]]), '课程');
+  const page = h.sandbox.renderPage(entry.node.title, text, base, new Map());
+  const md = require('../../local-tool/node_modules/markdown-it')();
+  for (const [kind, html] of [['md', md.render(text)], ['md', md.render(bundle.md)], ['html', page], ['html', bundle.html]]) {
+    const href = html.match(/<a href="([^"]+)">资料/);
+    assert(href, html);
+    const url = new URL(href[1], 'file:///wiki/' + kind + '/index');
+    assert.equal(decodeURIComponent(url.pathname), '/' + h.written[0].file);
+  }
+});
+
+test('合并不把远程、内联或其他目录的图片改写成不存在的本地文件', async () => {
+  const h = await harness(); const entry = { ...item('甲'), base: '01-甲' };
+  const urls = ['https://example.test/p.png?x=1', 'data:image/png;base64,AAAA', 'custom/path/p.png'];
+  const text = urls.map(url => '![图](' + url + ')').join('\n');
+  const bundle = h.sandbox.buildBundle([entry], new Map([[entry.base, { text }]]), '课程');
+  for (const url of urls) {
+    assert(bundle.md.includes(url), bundle.md);
+    assert(bundle.html.includes('src="' + url + '"'));
+  }
 });

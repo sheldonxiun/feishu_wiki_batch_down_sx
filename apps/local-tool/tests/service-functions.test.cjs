@@ -92,9 +92,13 @@ scenario('停止任务终止子进程，不执行自动合并，保留已写产�
 });
 
 scenario('任务非零、进程错误及缺清单均结束为error，旧子进程事件不污染新任务', h => {
-  h.api.startJob('download', 'feishu-wiki-dl.js', [], 'first');
+  const md = path.join(h.root, 'out/wiki/run/md');
+  fs.mkdirSync(md, { recursive: true });
+  fs.writeFileSync(path.join(md, '_tree.json'), '[]');
+  h.api.startJob('download', 'feishu-wiki-dl.js', [], 'first', { autoBundle: true, outDir: 'out/wiki/run' });
   h.calls[0].child.stderr.emit('data', Buffer.from('cookie: session=SECRET\n'));
   h.calls[0].child.emit('close', 2);
+  assert.equal(h.calls.length, 1, '已写清单但分篇失败，不自动合并');
   assert.equal(h.api.jobBrief().status, 'error');
   assert(!JSON.stringify(h.api.getJob().lines).includes('SECRET'));
   h.api.startJob('download', 'feishu-wiki-dl.js', [], 'second', { autoBundle: true });

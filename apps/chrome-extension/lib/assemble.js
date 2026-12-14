@@ -1,5 +1,5 @@
 // 渲染与合并：与 apps/local-tool/build-bundle.js 的产物结构保持一致
-import { mapImageLinks } from './md-images.js';
+import { mapImageLinks, rebaseAssets } from './md-images.js';
 
 let mdInstance = null;
 function md() {
@@ -28,17 +28,9 @@ export function demote(text, by) {
   return text.replace(/^(#{1,6})\s+/gm, (m, h) => '#'.repeat(Math.min(6, h.length + by)) + ' ');
 }
 
-export function fixImages(text, base, prefix) {
-  const out = mapImageLinks(text, (alt, dest) => {
-    if (!dest) return '';
-    const name = dest.split('/').pop().split('\\').pop();
-    return prefix + '/' + base + '/' + name;
-  });
-  return out.replace(/!\[[^\]]*\]\(\s*\)/g, '');
-}
-
 export function inlineImages(text, base, dataMap) {
   return mapImageLinks(text, (alt, dest) => {
+    if (!dest.startsWith('assets/')) return dest;
     const name = dest.split('/').pop();
     return dataMap.get(base + '/' + name) || dest;
   });
@@ -109,7 +101,7 @@ const BUNDLE_CSS = [
 ].join('\n');
 
 export function renderPage(title, mdText, base, dataMap) {
-  const html = md().render(inlineImages(mdText, base, dataMap).replace(/\]\(assets\//g, '](../md/assets/'));
+  const html = md().render(rebaseAssets(inlineImages(mdText, base, dataMap), '../md/assets'));
   return '<!DOCTYPE html>\n<html lang="zh-CN"><head><meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">\n' +
     '<title>' + esc(title) + '</title>\n<style>' + PAGE_CSS + '</style>\n</head><body><article>\n' +
@@ -125,7 +117,7 @@ export function buildBundle(entries, docs, wikiTitle) {
     const doc = docs.get(e.base);
     if (!doc) return;
     const text = demote(stripLeadingTitle(doc.text, e.node.title), e.depth);
-    const mdText = fixImages(text, e.base, 'assets').trim();
+    const mdText = text.replace(/!\[[^\]]*\]\(\s*\)/g, '').trim();
     mdParts.push('#'.repeat(Math.min(6, e.depth + 1)) + ' ' + e.node.title);
     mdParts.push('');
     if (mdText) mdParts.push(mdText);
@@ -134,7 +126,7 @@ export function buildBundle(entries, docs, wikiTitle) {
     const lvl = Math.min(6, e.depth + 1);
     nav.push({ id, title: e.node.title, depth: e.depth });
     bodyParts.push('<section id="' + id + '" class="doc depth-' + e.depth + '">\n<h' + lvl + ' class="doc-title">' +
-      esc(e.node.title) + '</h' + lvl + '>\n' + md().render(fixImages(text, e.base, '../md/assets').replace(/\]\(assets\//g, '](../md/assets/')) + '\n</section>');
+      esc(e.node.title) + '</h' + lvl + '>\n' + md().render(rebaseAssets(mdText, '../md/assets')) + '\n</section>');
   });
 
   let navHtml = '<ul class="toc">';

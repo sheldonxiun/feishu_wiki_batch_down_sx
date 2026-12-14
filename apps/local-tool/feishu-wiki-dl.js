@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const MarkdownIt = require('markdown-it');
 const { extractDoc } = require('./lib/extract-dom');
-const { mapImageLinks } = require('./lib/md-images');
+const { mapImageLinks, assetUrl, rebaseAssets } = require('./lib/md-images');
 const { redact } = require('./lib/redact');
 const { resolveCookieFile } = require('./lib/runtime-paths');
 
@@ -51,6 +51,15 @@ if (typeof URL_ARG !== 'string' || !URL_ARG.trim()) {
   console.error('用法: node feishu-wiki-dl.js --url <wiki链接> --cookie cookie.txt --out out/wiki --formats pdf,md,html');
   console.error('    --out 为根目录，自动创建 wiki-<流水号>-<名称> 子目录；--post 时填已有 wiki 目录');
   console.error('    只处理已有 md（下载图片、重建 html）: 加 --post');
+  process.exit(1);
+}
+
+if (!FORMATS.length || FORMATS.some(fmt => !['md', 'html', 'pdf'].includes(fmt))) {
+  console.error('--formats 仅支持 md、html、pdf，多个格式用逗号分隔');
+  process.exit(1);
+}
+if (args.includes('--only') && !ONLY.length) {
+  console.error('--only 需要至少一个文档标识，导出全部时请省略该参数');
   process.exit(1);
 }
 
@@ -219,6 +228,8 @@ async function main() {
     return;
   }
 
+  if (!entries.length) throw new Error('目录为空，无法导出文档');
+
   // --only：按勾选的 wiki_token（或旧 base）过滤，并对选中项重新连续编号
   if (ONLY.length) {
     const set = new Set(ONLY);
@@ -290,7 +301,10 @@ async function main() {
       const r = j.data && j.data.result;
       if (r && r.file_token) {
         const url = 'https://internal-api-drive-stream.feishu.cn/space/api/box/stream/download/all/' + r.file_token + '/?mount_point=export&mount_node_token=' + encodeURIComponent(node.obj_token);
-        return downloadWithRetry(url, referer);
+        const buffer = await downloadWithRetry(url, referer);
+        if (!buffer.length || (ext === 'md' && !buffer.toString('utf8').trim())) throw new Error('导出文件为空');
+        if (ext === 'pdf' && !buffer.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw new Error('导出文件缺少 PDF 文件头');
+        return buffer;
       }
       if (r && r.job_status === 3) throw new Error('导出失败: ' + (r.job_error_msg || ''));
     }
@@ -340,7 +354,7 @@ async function main() {
 
   const extOf = ct => ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/bmp': 'bmp' }[ct] || 'png');
 
-  async function localizeImages(markdown, mdFile, base) {
+  async function localizeImages(markdown, base) {
     const remote = new Set();
     mapImageLinks(markdown, (alt, dest) => { if (/^https?:/.test(dest)) remote.add(dest); return dest; });
     if (!remote.size) return mapImageLinks(markdown, (alt, dest) => dest);
@@ -354,7 +368,7 @@ async function main() {
         const name = 'image-' + String(++n).padStart(2, '0') + '.' + extOf(ct);
         const target = path.join(assetDir, name);
         fs.writeFileSync(target, buf);
-        map.set(url, path.relative(path.dirname(mdFile), target).split(path.sep).join('/'));
+        map.set(url, assetUrl('assets/' + base + '/' + name));
       } catch (e) { /* 单张失败保留原链接 */ }
     }
     return mapImageLinks(markdown, (alt, dest) => map.has(dest) ? map.get(dest) : dest);
@@ -429,7 +443,7 @@ async function main() {
           const url = host + '/space/api/box/stream/download/all/' + b.token + '/?mount_node_token=' + encodeURIComponent(node.obj_token) + '&mount_point=docx_file';
           fs.writeFileSync(target, await downloadWithRetry(url, referer));
         }
-        links.set(b.name, 'assets/' + base + '/files/' + name);
+        links.set(b.name, assetUrl('assets/' + base + '/files/' + name));
         console.log('    附件 ' + b.name + ' ' + (b.size / 1048576).toFixed(1) + 'MB');
       } catch (e) {
         console.log('    附件失败 ' + b.name + ': ' + redact(e.message));
@@ -449,7 +463,7 @@ async function main() {
           const { buf, ct } = await fetchBinary(u);
           dataUrl = 'data:' + ct + ';base64,' + buf.toString('base64');
         } else if (!/^data:/.test(u)) {
-          const local = path.resolve(path.dirname(mdFile), decodeURI(u));
+          const local = path.resolve(path.dirname(mdFile), decodeURIComponent(u));
           if (fs.existsSync(local)) {
             const buf = fs.readFileSync(local);
             const ext = path.extname(local).slice(1).toLowerCase();
@@ -485,7 +499,15 @@ async function main() {
       const errs = [];
       let mdRaw = null;
       if (POST_ONLY) {
-        if (fs.existsSync(mdFile)) mdRaw = fs.readFileSync(mdFile, 'utf8');
+        try {
+          const text = fs.readFileSync(mdFile, 'utf8');
+          if (!text.trim()) throw new Error('Markdown 文件为空');
+          mdRaw = text;
+        } catch (e) {
+          const err = e.code === 'ENOENT' ? '缺少 Markdown 文件' : e.message;
+          errs.push({ title: node.title, fmt: 'md', err });
+          console.log(label + ' md 失败: ' + redact(err));
+        }
       } else if (FORMATS.includes('md') || FORMATS.includes('html')) {
         try {
           mdRaw = (!FORCE && fs.existsSync(mdFile) && fs.statSync(mdFile).size > 0)
@@ -510,7 +532,7 @@ async function main() {
                   const name = 'image-' + String(++n).padStart(2, '0') + '.' + ext;
                   const target = path.join(assetDir, name);
                   fs.writeFileSync(target, Buffer.from(m[2], 'base64'));
-                  mdRaw = mdRaw.split('__IMG__' + src + '__').join('assets/' + base + '/' + name);
+                  mdRaw = mdRaw.split('__IMG__' + src + '__').join(assetUrl('assets/' + base + '/' + name));
                 }
               }
               mdRaw = mdRaw.replace(/__IMG__[^_]+?__/g, '');
@@ -531,19 +553,16 @@ async function main() {
         try {
           if (fmt === 'md') {
             if (mdRaw === null) continue;
-            const localized = await localizeImages(mdRaw, mdFile, base);
+            const localized = await localizeImages(mdRaw, base);
             const withFiles = await localizeAttachments(localized, node, base);
             fs.mkdirSync(path.dirname(file), { recursive: true });
             if (POST_ONLY || FORCE || !fs.existsSync(file) || withFiles !== mdRaw) fs.writeFileSync(file, withFiles);
             mdRaw = withFiles;
             console.log(label + ' md ok');
           } else if (fmt === 'html') {
-            if (mdRaw === null) {
-              if (!fs.existsSync(mdFile)) continue;
-              mdRaw = fs.readFileSync(mdFile, 'utf8');
-            }
+            if (mdRaw === null) continue;
             if (!FORCE && !POST_ONLY && fs.existsSync(file) && fs.statSync(file).size > 0) continue;
-            const htmlMd = mdRaw.replace(/\]\(assets\//g, '](../md/assets/');
+            const htmlMd = rebaseAssets(mdRaw, '../md/assets');
             const html = await embedImages(mdToHtml(node.title, htmlMd), mdFile);
             fs.mkdirSync(path.dirname(file), { recursive: true });
             fs.writeFileSync(file, html);
@@ -582,11 +601,22 @@ async function main() {
   await Promise.all(Array.from({ length: Math.max(1, CONCURRENCY) }, worker));
 
   console.log('\n完成 ' + entries.length + ' 个文档，失败 ' + failed.length + ' 项');
-  if (failed.length) {
-    const safeFailed = failed.map(f => ({ title: f.title, fmt: f.fmt, err: redact(f.err) }));
-    for (const f of safeFailed) console.log(' - ' + f.title + ' [' + f.fmt + '] ' + f.err);
-    fs.writeFileSync(path.join(RUN_DIR, '_failed.json'), JSON.stringify(safeFailed, null, 2));
+  const failedPath = path.join(RUN_DIR, '_failed.json');
+  const report = failed.map(f => ({ title: f.title, fmt: f.fmt, err: redact(f.err) }));
+  for (const f of report) console.log(' - ' + f.title + ' [' + f.fmt + '] ' + f.err);
+  if (failed.length) process.exitCode = 1;
+  // 补资源只重跑本次选中的 MD、HTML，保留未处理的失败项。
+  if (POST_ONLY && fs.existsSync(failedPath)) {
+    const titles = new Set(entries.map(e => e.node.title));
+    const previous = JSON.parse(fs.readFileSync(failedPath, 'utf8'));
+    for (const f of previous) {
+      if (!titles.has(f.title) || !['md', 'html'].includes(f.fmt)) {
+        report.push({ title: f.title, fmt: f.fmt, err: redact(f.err) });
+      }
+    }
+    if (!report.length) fs.unlinkSync(failedPath);
   }
+  if (report.length) fs.writeFileSync(failedPath, JSON.stringify(report, null, 2));
   } finally {
     if (browser) await browser.close();
     else if (ctx) await ctx.request.dispose();

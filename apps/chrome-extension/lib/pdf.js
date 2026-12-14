@@ -16,7 +16,7 @@ function abortIfNeeded(shouldStop) {
 function imageSource(src, base, dataMap) {
   if (/^data:image\//i.test(src)) return src;
   let decodedSrc = String(src || '');
-  try { decodedSrc = decodeURI(decodedSrc); } catch (_) { /* 保留原路径 */ }
+  try { decodedSrc = decodeURIComponent(decodedSrc); } catch (_) { /* 保留原路径 */ }
   let name = String(src || '').split('/').pop().split(/[?#]/)[0];
   try { name = decodeURIComponent(name); } catch (_) { /* 保留原名 */ }
   // 合并文档必须优先按完整路径匹配，防止不同分篇的同名图片串用。

@@ -88,7 +88,7 @@ async function extensionUi() {
       if (url.pathname === '/space/api/user/') return route.fulfill({ json: { code: 0, data: { user_id: 'test' } } });
       if (url.pathname.includes('/tree/get_info/')) return route.fulfill({ json: { code: 0, data: {
         space: { name: '浏览器验收' }, tree: { nodes: {
-          root: { wiki_token: 'root', obj_token: 'doc', title: '父文档', has_child: false },
+          root: { wiki_token: 'root', obj_token: 'doc', title: '父文档 (例) #1%20', has_child: false },
           child: { wiki_token: 'child', obj_token: 'doc2', title: '子文档', has_child: false }
         }, root_list: ['root', 'child'] }
       } } });
@@ -96,9 +96,9 @@ async function extensionUi() {
         ? { code: 1002, msg: '模拟原生PDF无权限，验收真实canvas兜底' } : { code: 0, data: { ticket: 'test' } } });
       if (url.pathname.includes('/export/result/')) return route.fulfill({ json: { data: { result: { file_token: 'content' } } } });
       if (url.pathname === '/assets/image.png') return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') });
-      if (url.hostname.includes('drive-stream')) return route.fulfill({ contentType: 'text/plain', body: '# 浏览器验收\n\n正文内容。\n\n![图片](https://example.feishu.cn/assets/image.png)\n\n\\[附件.txt\\]' });
+      if (url.hostname.includes('drive-stream')) return route.fulfill({ contentType: 'text/plain', body: '# 浏览器验收\n\n正文内容。\n\n![图片](https://example.feishu.cn/assets/image.png)\n\n\\[附件 (A) #1%20.txt\\]' });
       if (url.pathname.includes('/stream/download/all/attachment')) return route.fulfill({ contentType: 'text/plain', body: '附件正文' });
-      if (url.pathname.includes('/wiki/')) return route.fulfill({ contentType: 'text/html', body: '<html>{"file":{"token":"attachment","name":"附件.txt","mimeType":"text/plain","size":12}}</html>' });
+      if (url.pathname.includes('/wiki/')) return route.fulfill({ contentType: 'text/html', body: '<html>{"file":{"token":"attachment","name":"附件 (A) #1%20.txt","mimeType":"text/plain","size":12}}</html>' });
       await route.abort();
     });
     const page = await context.newPage();
@@ -133,7 +133,17 @@ async function extensionUi() {
     assert.equal(Object.keys(files).filter(file => /\/md\/[^/]+\.md$/.test(file)).length, 3);
     assert.equal(Object.keys(files).filter(file => file.endsWith('.png')).length, 2);
     assert.equal(Object.keys(files).filter(file => file.endsWith('.txt')).length, 2);
-    for (const [name, content] of Object.entries(files)) if (/\/html\/\d/.test(name)) assert.match(content, /data:image\/png;base64/);
+    for (const [name, content] of Object.entries(files)) {
+      if (!name.endsWith('.html')) continue;
+      if (!name.endsWith('/index.html')) assert.match(content, /data:image\/png;base64/);
+      const links = [...content.matchAll(/href="(\.\.\/md\/assets\/[^"\n]+)"/g)];
+      assert.equal(links.length, name.endsWith('/index.html') ? 2 : 1);
+      for (const [, link] of links) {
+        const url = new URL(link, 'file:///export/html/index.html');
+        const saved = name.split('/html/')[0] + decodeURIComponent(url.pathname.slice('/export'.length));
+        assert.equal(files[saved], '附件正文', saved);
+      }
+    }
     for (const [name, content] of Object.entries(files)) if (name.endsWith('.pdf')) {
       assert.match(content, /^%PDF-1\.4/);
       assert.match(content, /%%EOF/);

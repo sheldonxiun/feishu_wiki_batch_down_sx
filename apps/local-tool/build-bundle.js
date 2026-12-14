@@ -14,7 +14,8 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const MarkdownIt = require('markdown-it');
-const { mapImageLinks } = require('./lib/md-images');
+const { pathToFileURL } = require('node:url');
+const { rebaseAssets } = require('./lib/md-images');
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf('--' + n); if (i === -1) return d; const v = args[i + 1]; return v && !v.startsWith('--') ? v : true; };
@@ -31,22 +32,9 @@ const entries = JSON.parse(fs.readFileSync(treeFile, 'utf8'));
 const md = new MarkdownIt({ html: true, linkify: true, breaks: false });
 const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
-function mdLink(p) {
-  return /[\s()<>]/.test(p) ? '<' + p + '>' : p;
-}
-
 function demote(text, by) {
   if (by <= 0) return text;
   return text.replace(/^(#{1,6})\s+/gm, (m, h) => '#'.repeat(Math.min(6, h.length + by)) + ' ');
-}
-
-function fixImages(text, base, assetPrefix) {
-  const out = mapImageLinks(text, (alt, dest) => {
-    if (!dest) return '';
-    const name = dest.split('/').pop().split('\\').pop();
-    return assetPrefix + '/' + base + '/' + name;
-  });
-  return out.replace(/!\[[^\]]*\]\(\s*\)/g, '');
 }
 
 function stripLeadingTitle(text, title) {
@@ -61,29 +49,37 @@ function stripLeadingTitle(text, title) {
 }
 
 const sections = [];
-let missing = [];
+const missing = [];
+if (!Array.isArray(entries) || !entries.length) {
+  console.error('目录清单为空或格式错误，无法合并');
+  process.exit(1);
+}
 const relAsset = to => path.relative(to, path.join(SRC, 'assets')).split(path.sep).join('/') || 'assets';
 const mdAssetPrefix = relAsset(MD_OUT);
 const htmlAssetPrefix = relAsset(HTML_OUT);
 for (const e of entries) {
   const file = path.join(SRC, e.base + '.md');
-  let text = '';
-  if (fs.existsSync(file)) {
-    text = fs.readFileSync(file, 'utf8');
-  } else {
+  let text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  if (!text.trim()) {
     missing.push(e.base);
+    continue;
   }
   text = stripLeadingTitle(text, e.title);
   text = demote(text, e.depth);
+  text = text.replace(/!\[[^\]]*\]\(\s*\)/g, '');
   sections.push({ e, text });
+}
+if (missing.length) {
+  console.error('缺少或空白的 Markdown 分篇，未更新合并文件: ' + missing.join(' | '));
+  process.exit(1);
 }
 
 // ---------- 合并 markdown ----------
-const mdParts = ['# JavaWeb + AI(2024)', '', '> 由飞书 Wiki 自动导出，按目录层级整合。', ''];
+const mdParts = ['# 飞书 Wiki', '', '> 由飞书 Wiki 自动导出，按目录层级整合。', ''];
 for (const s of sections) {
   mdParts.push('#'.repeat(Math.min(6, s.e.depth + 1)) + ' ' + s.e.title);
   mdParts.push('');
-  const t = fixImages(s.text, s.e.base, mdAssetPrefix).trim();
+  const t = rebaseAssets(s.text, mdAssetPrefix).trim();
   if (t) mdParts.push(t);
   mdParts.push('');
 }
@@ -97,7 +93,7 @@ sections.forEach((s, i) => {
   const id = 'doc-' + i;
   const lvl = Math.min(6, s.e.depth + 1);
   nav.push({ id, title: s.e.title, depth: s.e.depth });
-  const renderedMd = fixImages(s.text, s.e.base, htmlAssetPrefix).replace(/\]\(assets\//g, '](../md/assets/');
+  const renderedMd = rebaseAssets(s.text, htmlAssetPrefix);
   const inner = md.render(renderedMd);
   bodyParts.push('<section id="' + id + '" class="doc depth-' + s.e.depth + '">\n<h' + lvl + ' class="doc-title">' + esc(s.e.title) + '</h' + lvl + '>\n' + inner + '\n</section>');
 });
@@ -145,8 +141,8 @@ const css = [
 
 const html = '<!DOCTYPE html>\n<html lang="zh-CN"><head><meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-  '<title>JavaWeb + AI(2024)</title><style>' + css + '</style></head><body>' +
-  '<div class="layout"><nav class="sidebar"><h1>JavaWeb + AI(2024)</h1>' + navHtml + '</nav>' +
+  '<title>飞书 Wiki</title><style>' + css + '</style></head><body>' +
+  '<div class="layout"><nav class="sidebar"><h1>飞书 Wiki</h1>' + navHtml + '</nav>' +
   '<main>' + bodyParts.join('\n') + '</main></div></body></html>';
 fs.mkdirSync(HTML_OUT, { recursive: true });
 fs.writeFileSync(path.join(HTML_OUT, 'index.html'), html);
@@ -156,7 +152,7 @@ fs.writeFileSync(path.join(HTML_OUT, 'index.html'), html);
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 1600 }, locale: 'zh-CN' });
   const page = await ctx.newPage();
-  await page.goto('file:///' + path.resolve(path.join(HTML_OUT, 'index.html')).split(path.sep).join('/'), { waitUntil: 'load', timeout: 180000 });
+  await page.goto(pathToFileURL(path.join(HTML_OUT, 'index.html')).href, { waitUntil: 'load', timeout: 180000 });
   await page.waitForTimeout(3000);
   const client = await ctx.newCDPSession(page);
   const res = await client.send('Page.printToPDF', {
@@ -172,6 +168,5 @@ fs.writeFileSync(path.join(HTML_OUT, 'index.html'), html);
   await browser.close();
   const size = fs.statSync(path.join(PDF_OUT, '全部文档.pdf')).size;
   console.log('已生成: md/全部文档.md · html/index.html · pdf/全部文档.pdf (' + Math.round(size / 1024 / 1024) + 'MB)');
-  if (missing.length) console.log('缺少 md 的文档: ' + missing.join(' | '));
   console.log('输出目录: ' + (path.relative(process.cwd(), OUT).split(path.sep).join('/') || '.'));
 })().catch(e => { console.error('PDF 生成失败:', e.message); process.exit(1); });
