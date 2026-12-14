@@ -1,6 +1,6 @@
 {
   "name": "feishu-wiki-dl",
-  "version": "1.2.0",
+  "version": "1.2.2",
   "description": "批量下载飞书 Wiki 文档为 docx/pdf/markdown/html",
   "main": "feishu-wiki-dl.js",
   "bin": {
