@@ -12,6 +12,8 @@ Status: implemented
 
 CLI 继续使用用户指定的 Cookie 文件，网页端则由本地登录窗口自动保存该文件；插件继续使用浏览器登录态。本次不把插件的侧边栏、目录授权与导出实现移植到本地。服务端优先显示 CLI 的 `ERROR:` 首行，清除 ANSI、隐藏凭据，并为子进程总超时提供中文提示。CLI 顶层异常同样使用 `redact`，避免直接验证时输出请求凭据。
 
+目录请求遇到 `connect EACCES` 时，CLI 提示检查本地 Node.js 进程的联网权限。此时请求尚未到达飞书，重新登录无法解决连接问题。飞书返回 `code 5` 时才明确提示登录失效。网页只显示一次目录错误，凭据尚未验证时不再笼统建议重新登录。
+
 ## Related notes
 
 - [扩展复用产物契约](../architecture/2026-12-12-chrome-extension-shares-output-contract.md)：部分重叠，复用其已验证的无 `space_id` 目录请求方式，保留原架构决定。

@@ -39,7 +39,11 @@ async function execute(directory, args = [], options = {}) {
     },
     get: async url => {
       requests.push(url);
-      if (url.includes('/tree/get_info/')) return json({ code: 0, data: options.tree || tree() });
+      if (url.includes('/tree/get_info/')) {
+        if (options.treeError) throw options.treeError;
+        if (options.treeCode) return json({ code: options.treeCode });
+        return json({ code: 0, data: options.tree || tree() });
+      }
       if (url.includes('/export/result/')) return json({ data: { result: { file_token: new URL(url).searchParams.get('type') } } });
       if (url.includes('/stream/download/all/md/')) {
         if (options.failure) throw new Error('request failed\ncookie: session=SECRET; _csrf_token=CSRF\nauthorization: bearer TOKEN');
@@ -63,7 +67,9 @@ async function execute(directory, args = [], options = {}) {
     console: { log: (...values) => logs.push(values.join(' ')), error: (...values) => logs.push(values.join(' ')) },
     Buffer, URL, setTimeout: callback => { callback(); return 0; }
   });
-  await new vm.Script(source, { filename: entry }).runInContext(sandbox);
+  const result = new vm.Script(source, { filename: entry }).runInContext(sandbox);
+  if (options.expectedExit) await assert.rejects(result, { message: 'CLI_EXIT_' + options.expectedExit });
+  else await result;
   return { logs, requests, exports, launches, closed, disposed, stdout, output: path.join(directory, 'out/wiki-fixed-功能测试') };
 }
 function scenario(name, run) {
@@ -80,6 +86,29 @@ scenario('CLI list 仅输出树 JSON，保持排序与层级，不启动 Chrome 
   assert.equal(fs.existsSync(path.join(directory, 'out')), false);
   assert.deepEqual(JSON.parse(run.stdout).entries.map(item => [item.wiki, item.depth]), [['root', 0], ['first', 1], ['second', 1]]);
   assert.equal(run.exports.length, 0);
+});
+
+scenario('CLI list 连接被拒绝时提示 EACCES 和联网检查，不误报登录失效或泄漏请求明细', async directory => {
+  const treeError = new Error([
+    'apiRequestContext.get: connect EACCES 127.0.0.1:443',
+    'Call log:',
+    '  - → GET https://example.feishu.cn/tree/get_info/',
+    '    - cookie: session=SECRET; _csrf_token=CSRF'
+  ].join('\n'));
+  const run = await execute(directory, ['--list'], { treeError, expectedExit: 1 });
+  assert.equal(run.disposed, 1);
+  assert.equal(run.stdout, '');
+  const message = run.logs.join('\n');
+  assert.match(message, /EACCES/);
+  assert.match(message, /联网/);
+  assert.doesNotMatch(message, /登录.*失效|apiRequestContext\.get|127\.0\.0\.1|Call log|GET https?:|example\.feishu\.cn|cookie:|SECRET|CSRF/i);
+});
+
+scenario('CLI list 飞书返回 code 5 时仍提示登录已失效并释放请求上下文', async directory => {
+  const run = await execute(directory, ['--list'], { treeCode: 5, expectedExit: 1 });
+  assert.equal(run.disposed, 1);
+  assert.equal(run.stdout, '');
+  assert.match(run.logs.join('\n'), /登录已失效/);
 });
 
 for (const formats of ['md', 'md,html,pdf']) scenario('CLI 正文导出格式 ' + formats + '，保存产物及清单', async directory => {

@@ -116,7 +116,16 @@ async function fetchFullTree(ctx, host, spaceId, anchor, referer) {
     'with_space=true&with_perm=true&expand_shortcut=true&need_shared=true&exclude_fields=5&with_deleted=true' +
     (tok ? '&wiki_token=' + encodeURIComponent(tok) : '');
   const readPage = async tok => {
-    const response = await ctx.request.get(mk(tok), { headers: { referer }, timeout: 30000 });
+    let response;
+    try {
+      response = await ctx.request.get(mk(tok), { headers: { referer }, timeout: 30000 });
+    } catch (error) {
+      // Playwright 有时只在首行保留系统错误码，后续请求日志不参与判断。
+      if (error.code === 'EACCES' || /^[^\r\n]*\bconnect EACCES\b/.test(error.message)) {
+        throw new Error('本地进程连接飞书被拒绝（EACCES），请检查 Node.js 的联网权限，在允许联网的终端重新启动后重试');
+      }
+      throw error;
+    }
     if (!response.ok()) throw new Error('目录请求 HTTP ' + response.status() + '，请确认链接可访问、Cookie 有效');
     let data;
     try { data = await response.json(); }

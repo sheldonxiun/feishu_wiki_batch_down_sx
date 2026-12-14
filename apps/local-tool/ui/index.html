@@ -414,7 +414,7 @@
       $('cookieState').className = 'tag ok';
       action.textContent = '重新登录';
       action.disabled = false;
-      hint.textContent = '已发现本机登录凭据；如读取目录失败，请重新登录。';
+      hint.textContent = '本机已保存登录凭据，尚未确认是否有效。';
     } else {
       $('cookieState').textContent = status === 'error' ? '登录失败' : '未登录';
       $('cookieState').className = 'tag ' + (status === 'error' ? 'bad' : 'warn');
@@ -657,7 +657,7 @@
       treeForUrl = '';
       picked = new Set();
       paintTree();
-      $('treeStat').textContent = '读取失败：' + e.message;
+      $('treeStat').textContent = e.message;
       toast(e.message, true);
     }).then(function () { btn.disabled = false; btn.textContent = old; });
   });
